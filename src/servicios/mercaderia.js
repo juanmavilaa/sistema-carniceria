@@ -11,6 +11,24 @@ export function fechaOperacion(ctx, fecha) {
   return `${fecha} 12:00:00`;
 }
 
+/**
+ * Reparte el costo de una pieza entre sus cortes según el valor de venta de cada uno (método del valor relativo):
+ * todos los cortes quedan con el mismo margen porcentual. Devuelve Map producto_id → costo por kg (centavos).
+ * Si ningún corte tiene precio, reparte el costo por kilo en partes iguales.
+ */
+export function costosPorValorDeVenta(cortes, costoTotal, precioDe) {
+  const resultado = new Map();
+  if (!costoTotal) return resultado;
+  const conKilos = cortes.filter((c) => c.cantidad > 0);
+  const kilos = conKilos.reduce((s, c) => s + c.cantidad, 0);
+  const valor = conKilos.reduce((s, c) => s + (precioDe(c.producto_id) * c.cantidad) / 1000, 0);
+  for (const c of conKilos) {
+    const costoKg = valor > 0 ? (costoTotal * precioDe(c.producto_id)) / valor : (costoTotal * 1000) / kilos;
+    resultado.set(c.producto_id, Math.round(costoKg));
+  }
+  return resultado;
+}
+
 export function crearServicioMercaderia(ctx) {
   const db = () => ctx.db;
 
@@ -121,10 +139,12 @@ export function crearServicioMercaderia(ctx) {
     const aprovechable = cortes.reduce((s, c) => s + c.cantidad, 0);
     const merma = peso_total - aprovechable;
     const costoKg = costo_total && aprovechable > 0 ? Math.round((costo_total * 1000) / aprovechable) : null;
+    const precios = new Map(plantilla.cortes.map((c) => [c.producto_id, c.precio]));
+    const costos = costosPorValorDeVenta(cortes, costo_total, (id) => precios.get(id) ?? 0);
     return {
       plantilla: { id: plantilla.id, nombre: plantilla.nombre, merma: plantilla.merma },
       peso_total,
-      cortes: cortes.map((c) => ({ ...c, costo_unitario: costoKg })),
+      cortes: cortes.map((c) => ({ ...c, costo_unitario: costos.get(c.producto_id) ?? null })),
       aprovechable,
       merma,
       costo_total,
@@ -247,7 +267,11 @@ export function crearServicioMercaderia(ctx) {
     const costoTotal = datos.costo_total ?? null;
     if (costoTotal != null && (!Number.isInteger(costoTotal) || costoTotal < 0))
       throw new ErrorNegocio('El costo total no es válido.');
-    const costoKg = costoTotal ? Math.round((costoTotal * 1000) / aprovechable) : null;
+    const costos = costosPorValorDeVenta(
+      cortes,
+      costoTotal,
+      (id) => ctx.servicios.productos.obtener(id).precio,
+    );
     return db().transaction(() => {
       const fecha = fechaOperacion(ctx, datos.fecha);
       const proveedorId = validarProveedor(datos.proveedor_id);
@@ -273,15 +297,20 @@ export function crearServicioMercaderia(ctx) {
           ingreso_id: id,
           producto_id: producto.id,
           cantidad: c.cantidad,
-          costo_unitario: costoKg,
+          costo_unitario: costos.get(producto.id) ?? null,
         });
         ctx.servicios.stock.aplicarMovimiento(producto.id, 'ingreso', c.cantidad, {
           motivo: `Desposte ${plantilla.nombre}`,
           referencia_tipo: 'ingreso',
           referencia_id: id,
         });
-        if (costoKg != null)
-          ctx.servicios.productos.registrarCosto(producto.id, costoKg, `Desposte ${plantilla.nombre}`);
+        if (costos.has(producto.id)) {
+          ctx.servicios.productos.registrarCosto(
+            producto.id,
+            costos.get(producto.id),
+            `Desposte ${plantilla.nombre}`,
+          );
+        }
       }
       registrarCompraAsociada(id, {
         proveedor_id: proveedorId,

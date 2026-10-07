@@ -1,6 +1,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearProducto, limpiarTemporales, nuevoContexto } from '../ayudantes/contexto.js';
+import { costosPorValorDeVenta } from '../../src/servicios/mercaderia.js';
 
 after(limpiarTemporales);
 
@@ -132,7 +133,11 @@ test('desposte: reparto, ajuste manual, merma y costo', () => {
   );
   assert.equal(calc.aprovechable, 90000);
   assert.equal(calc.merma, 10001, 'el resto del redondeo va a la merma');
-  assert.equal(calc.costo_kg, 1000000, '$900.000 / 90 kg = $10.000/kg');
+  assert.equal(calc.costo_kg, 1000000, '$900.000 / 90 kg = $10.000/kg en promedio');
+  assert.ok(
+    calc.cortes[1].costo_unitario > calc.cortes[0].costo_unitario,
+    'el vacío (más caro) absorbe más costo',
+  );
   assert.equal(calc.aprovechable + calc.merma, 100001);
   assert.throws(
     () => s.mercaderia.calcularDesposte({ plantilla_id: plantilla.id, peso_total: 0 }),
@@ -156,7 +161,14 @@ test('desposte: reparto, ajuste manual, merma y costo', () => {
   assert.equal(ingreso.merma, 10000);
   assert.equal(ingreso.items.length, 3);
   assert.equal(s.productos.obtener(asado.id).stock_actual, 34000);
-  assert.equal(s.productos.obtener(asado.id).costo, 1000000);
+  // Costo repartido por valor de venta: todos los cortes con el mismo margen y el total se conserva.
+  const costos = ingreso.items.map((it) => ({ ...it, precio: s.productos.obtener(it.producto_id).precio }));
+  const totalCosto = costos.reduce((a, it) => a + (it.costo_unitario * it.cantidad) / 1000, 0);
+  assert.ok(Math.abs(totalCosto - 90000000) < 100, `costo total repartido: ${totalCosto}`);
+  const margenes = costos.map((it) => Math.round((it.precio * 1000) / it.costo_unitario));
+  assert.ok(Math.max(...margenes) - Math.min(...margenes) <= 1, `márgenes iguales: ${margenes}`);
+  assert.equal(s.productos.obtener(asado.id).costo, 1056338);
+  assert.ok(s.productos.obtener(vacio.id).costo > s.productos.obtener(picada.id).costo);
   const compra = s.proveedores.listarCompras({ proveedor_id: prov.id })[0];
   assert.equal(compra.total, 90000000);
   assert.equal(compra.ingreso_id, ingreso.id);
@@ -278,4 +290,19 @@ test('ingreso directo de mercadería', () => {
   assert.equal(s.mercaderia.listarIngresos({ desde: '2026-10-01', hasta: '2026-10-07' }).length, 2);
   assert.equal(s.stock.verificarIntegridad().ok, true);
   void ctx;
+});
+
+test('reparto de costo por valor de venta: casos límite', () => {
+  const cortes = [
+    { producto_id: 1, cantidad: 30000 },
+    { producto_id: 2, cantidad: 10000 },
+    { producto_id: 3, cantidad: 0 },
+  ];
+  assert.equal(costosPorValorDeVenta(cortes, null, () => 1).size, 0, 'sin costo no hay reparto');
+  const sinPrecios = costosPorValorDeVenta(cortes, 4000000, () => 0);
+  assert.equal(sinPrecios.get(1), 100000, 'sin precios: costo por kg parejo');
+  assert.equal(sinPrecios.get(2), 100000);
+  assert.equal(sinPrecios.has(3), false, 'los cortes sin kilos no reciben costo');
+  const conPrecios = costosPorValorDeVenta(cortes, 4000000, (id) => (id === 1 ? 200000 : 400000));
+  assert.equal(conPrecios.get(2), conPrecios.get(1) * 2);
 });

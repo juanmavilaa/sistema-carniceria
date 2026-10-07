@@ -54,7 +54,7 @@ set "EXTRA="
 if "%IMPRESION_SILENCIOSA%"=="1" set "EXTRA=--kiosk-printing"
 
 if defined NAVEGADOR (
-  start "" "%NAVEGADOR%" --app=%URL% --start-maximized --user-data-dir="%~dp0data\navegador" --no-first-run --disable-features=Translate %EXTRA%
+  start "" "%NAVEGADOR%" --app=%URL% --start-maximized --user-data-dir="%~dp0data\navegador" --no-first-run --lang=es-419 --disable-features=Translate %EXTRA%
 ) else (
   start "" %URL%
 )

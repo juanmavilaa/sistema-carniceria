@@ -65,7 +65,45 @@ export function refrescarIconos(raiz = document) {
 /** Reemplaza el contenido de un elemento. */
 export function pintar(elemento, contenido) {
   elemento.innerHTML = valor(contenido);
+  mejorarArchivos(elemento);
   refrescarIconos(elemento);
+  hacerTablasEnfocables(elemento);
+}
+
+/**
+ * Reemplaza el aspecto del selector de archivos nativo (que muestra el texto en el idioma del navegador)
+ * por un botón "Elegir archivo" y el nombre elegido. El campo original sigue siendo el que se usa.
+ */
+export function mejorarArchivos(raiz) {
+  raiz.querySelectorAll?.('input[type="file"]:not([data-mejorado])').forEach((input) => {
+    input.dataset.mejorado = '1';
+    input.classList.add('archivo-nativo');
+    const contenedor = document.createElement('div');
+    contenedor.className = 'archivo';
+    input.parentNode.insertBefore(contenedor, input);
+    contenedor.appendChild(input);
+    const boton = document.createElement('label');
+    boton.htmlFor = input.id;
+    boton.className = 'btn';
+    boton.innerHTML = '<i data-lucide="folder-open" aria-hidden="true"></i> Elegir archivo';
+    const nombre = document.createElement('span');
+    nombre.className = 'archivo-nombre';
+    nombre.textContent = 'Ningún archivo elegido';
+    contenedor.append(boton, nombre);
+    input.addEventListener('change', () => {
+      nombre.textContent = input.files?.[0]?.name ?? 'Ningún archivo elegido';
+    });
+  });
+}
+
+/** Las tablas con desplazamiento tienen que poder recorrerse con el teclado. */
+export function hacerTablasEnfocables(raiz) {
+  raiz.querySelectorAll?.('.tabla-envoltura:not([tabindex])').forEach((t) => {
+    t.setAttribute('tabindex', '0');
+    t.setAttribute('role', 'region');
+    const titulo = t.closest('.tarjeta, .modal-cuerpo')?.querySelector('h2, h3')?.textContent?.trim();
+    t.setAttribute('aria-label', titulo ? `Tabla: ${titulo}` : 'Tabla');
+  });
 }
 
 export const $ = (selector, raiz = document) => raiz.querySelector(selector);
@@ -87,6 +125,12 @@ export function fechaHora(texto) {
 }
 
 export const fecha = (texto) => fechaHora(texto).slice(0, 10);
+
+/** 30712345671 → "30-71234567-1" */
+export function cuit(texto) {
+  const d = String(texto ?? '').replace(/\D/g, '');
+  return d.length === 11 ? `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}` : String(texto ?? '');
+}
 export const hora = (texto) => (texto ?? '').slice(11, 16);
 
 /** Fecha local 'YYYY-MM-DD'. */
@@ -193,7 +237,9 @@ export function abrirModal({
     ${pie ? html`<div class="modal-pie">${pie}</div>` : ''}
   `);
   document.body.appendChild(dialogo);
+  mejorarArchivos(dialogo);
   refrescarIconos(dialogo);
+  hacerTablasEnfocables(dialogo);
   let resolver;
   const resultado = new Promise((r) => (resolver = r));
   let cerrado = false;

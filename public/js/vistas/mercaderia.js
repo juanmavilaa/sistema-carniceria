@@ -391,7 +391,7 @@ export async function montar(contenedor) {
       res,
       html`<p class="descripcion">
           Revisá los kilos de cada corte: podés corregirlos con lo que realmente salió. Lo que no se asigna es
-          merma.
+          merma. El costo se reparte según el valor de venta de cada corte.
         </p>
         <div class="tabla-envoltura">
           <table class="tabla">
@@ -399,6 +399,7 @@ export async function montar(contenedor) {
               <tr>
                 <th>Corte</th>
                 <th class="num">% plantilla</th>
+                <th class="num">Costo estimado por kg</th>
                 <th class="num" style="width: 190px">Kilos</th>
               </tr>
             </thead>
@@ -408,6 +409,7 @@ export async function montar(contenedor) {
                   html`<tr>
                     <td>${c.producto}</td>
                     <td class="num">${formatearPorcentaje(c.porcentaje)}</td>
+                    <td class="num">${c.costo_unitario != null ? pesos(c.costo_unitario) : '—'}</td>
                     <td>
                       <label class="oculto-visual" for="dp-c-${i}">Kilos de ${c.producto}</label
                       ><input
@@ -425,10 +427,12 @@ export async function montar(contenedor) {
               <tr>
                 <td>Aprovechable</td>
                 <td></td>
+                <td></td>
                 <td class="num" id="dp-aprov">—</td>
               </tr>
               <tr>
                 <td>Merma</td>
+                <td></td>
                 <td></td>
                 <td class="num" id="dp-merma">—</td>
               </tr>

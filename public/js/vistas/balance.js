@@ -172,7 +172,7 @@ export async function montar(contenedor) {
             <div class="tarjeta-titulo"><h2>Ventas por medio de pago</h2></div>
             ${
               datos.por_medio.length
-                ? html`<div class="grilla" style="grid-template-columns: 1fr 1fr; align-items: center">
+                ? html`<div class="balance-medios">
                     <div class="grafico" style="height: 220px">
                       <canvas
                         id="g-medios"

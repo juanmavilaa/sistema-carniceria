@@ -9,6 +9,7 @@ import {
   botonAyuda,
   confirmar,
   crudo,
+  cuit,
   estadoVacio,
   exito,
   fecha,
@@ -121,7 +122,7 @@ export async function montar(contenedor) {
               (p) =>
                 html`<tr class="${p.activo ? '' : 'inactivo'}">
                   <td><strong>${p.razon_social}</strong></td>
-                  <td>${p.cuit ?? '—'}</td>
+                  <td>${p.cuit ? cuit(p.cuit) : '—'}</td>
                   <td>${p.telefono ?? '—'}</td>
                   <td>${p.rubro ?? '—'}</td>
                   <td class="num">

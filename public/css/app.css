@@ -630,6 +630,36 @@ textarea.entrada {
   padding-left: 40px;
 }
 
+/* Selector de archivos en español */
+.archivo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+}
+
+.archivo-nativo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.archivo-nativo:focus-visible + label {
+  outline: 3px solid color-mix(in srgb, var(--acento) 70%, var(--texto));
+  outline-offset: 2px;
+}
+
+.archivo-nombre {
+  color: var(--texto-suave);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 /* ------------------------------------------------------------------ Pestañas */
 
 .pestanias {
@@ -983,13 +1013,16 @@ table.tabla {
 
 .botonera {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
 .botonera .btn {
   min-height: 50px;
+  min-width: 0;
+  padding: 8px 10px;
   justify-content: flex-start;
+  overflow: hidden;
 }
 
 .botonera .btn kbd {
@@ -1100,7 +1133,7 @@ table.tabla {
   gap: 10px;
 }
 
-.resumen-cobro div {
+.resumen-cobro > div {
   background: var(--superficie-2);
   border-radius: var(--radio-chico);
   padding: 10px 12px;
@@ -1514,6 +1547,17 @@ dialog.modal::backdrop {
   font-weight: 650;
   min-width: 220px;
   text-align: center;
+}
+
+.balance-medios {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.tabla-compacta td {
+  padding: 7px 8px;
 }
 
 /* ------------------------------------------------------------------ Ayuda */
