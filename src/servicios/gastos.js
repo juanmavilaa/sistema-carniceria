@@ -1,18 +1,15 @@
-import { sql } from '../db/conexion.js';
+import * as repo from '../repositorios/gastos.js';
 import * as repoCaja from '../repositorios/caja.js';
 import { ErrorNegocio, noEncontrado, pinRequerido } from '../lib/errores.js';
 import { formatearPesos } from '../compartido/dinero.js';
 import { fechaOperacion } from './mercaderia.js';
 import { sumarDias } from '../lib/fechas.js';
 
-const SELECT = `SELECT g.*, c.nombre AS categoria, mp.nombre AS medio FROM gastos g
-  JOIN categorias c ON c.id = g.categoria_id JOIN medios_pago mp ON mp.id = g.medio_pago_id`;
-
 export function crearServicioGastos(ctx) {
   const db = () => ctx.db;
 
   function obtener(id) {
-    const g = sql(db(), `${SELECT} WHERE g.id = ?`).get(id);
+    const g = repo.obtener(db(), id);
     if (!g) throw noEncontrado('el gasto');
     return g;
   }
@@ -37,11 +34,7 @@ export function crearServicioGastos(ctx) {
         });
       }
       const id = Number(
-        sql(
-          db(),
-          `INSERT INTO gastos (fecha, categoria_id, monto, medio_pago_id, nota, caja_movimiento_id, creado_en)
-           VALUES (@fecha, @categoria_id, @monto, @medio_pago_id, @nota, @caja_movimiento_id, @creado_en)`,
-        ).run({
+        repo.insertar(db(), {
           fecha: fechaOperacion(ctx, datos.fecha),
           categoria_id: categoria.id,
           monto: datos.monto,
@@ -49,10 +42,9 @@ export function crearServicioGastos(ctx) {
           nota,
           caja_movimiento_id: cajaMovimientoId,
           creado_en: ctx.ahora(),
-        }).lastInsertRowid,
+        }),
       );
-      if (cajaMovimientoId)
-        db().prepare('UPDATE caja_movimientos SET referencia_id = ? WHERE id = ?').run(id, cajaMovimientoId);
+      if (cajaMovimientoId) repoCaja.asignarReferencia(db(), cajaMovimientoId, id);
       return obtener(id);
     })();
   }
@@ -60,11 +52,7 @@ export function crearServicioGastos(ctx) {
   function listar({ desde, hasta, categoria_id, limite = 500 } = {}) {
     const d = desde ?? sumarDias(ctx.hoy(), -31);
     const h = sumarDias(hasta ?? ctx.hoy(), 1);
-    return db()
-      .prepare(
-        `${SELECT} WHERE g.fecha >= @d AND g.fecha < @h ${categoria_id ? 'AND g.categoria_id = @categoria_id' : ''} ORDER BY g.fecha DESC, g.id DESC LIMIT @limite`,
-      )
-      .all({ d, h, categoria_id, limite });
+    return repo.listar(db(), { desde: d, hasta: h, categoria_id, limite });
   }
 
   /** Elimina un gasto (con PIN). Si salió de la caja, esa caja debe seguir abierta y se devuelve el dinero. */
@@ -86,7 +74,7 @@ export function crearServicioGastos(ctx) {
           referencia_id: id,
         });
       }
-      sql(db(), 'DELETE FROM gastos WHERE id = ?').run(id);
+      repo.eliminar(db(), id);
       ctx.servicios.auditoria.registrar('gasto_eliminado', {
         entidad: 'gasto',
         entidad_id: id,

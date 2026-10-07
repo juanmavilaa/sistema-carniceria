@@ -692,6 +692,14 @@ export async function montar(contenedor) {
 
   await cargar();
   render();
+  let abrirImportacion = false;
+  try {
+    abrirImportacion = sessionStorage.getItem('abrir-importacion') === '1';
+    sessionStorage.removeItem('abrir-importacion');
+  } catch {
+    /* sin almacenamiento */
+  }
+  if (abrirImportacion) importar();
   return {
     teclas(e) {
       if (e.key === 'F4') {

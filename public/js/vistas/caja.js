@@ -1985,10 +1985,11 @@ export async function montar(contenedor) {
     if (hayModalAbierto() || pestania !== 'vender' || !resumen) return;
     const escaner = $('#escaner', contenedor);
     const escanerVacio = !escaner?.value;
+    const textoEscaner = escaner?.value ?? '';
     const acciones = {
       F2: cobrar,
       F3: () => editarItem(),
-      F4: () => buscar(escaner?.value ?? ''),
+      F4: () => buscar(textoEscaner),
       F6: generico,
       F7: descuento,
       F8: suspender,

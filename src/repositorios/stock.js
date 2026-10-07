@@ -28,3 +28,12 @@ export const listarMovimientos = (db, { desde, hasta, tipo, limite = 500 }) => {
     )
     .all({ desde, hasta, tipo, limite });
 };
+
+/** Productos cuyo stock actual no coincide con la suma de sus movimientos. */
+export const diferenciasIntegridad = (db) =>
+  sql(
+    db,
+    `SELECT p.id, p.nombre, p.stock_actual, COALESCE(SUM(m.cantidad), 0) AS suma
+     FROM productos p LEFT JOIN movimientos_stock m ON m.producto_id = p.id
+     GROUP BY p.id HAVING p.stock_actual <> suma`,
+  ).all();

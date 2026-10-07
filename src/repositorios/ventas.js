@@ -126,3 +126,11 @@ export const ultimoNumeroComprobante = (db, puntoVenta, tipo) =>
   )
     .pluck()
     .get(puntoVenta, tipo);
+
+export const contarPendientesFiscales = (db) =>
+  sql(
+    db,
+    "SELECT COUNT(*) FROM ventas WHERE estado = 'completada' AND estado_fiscal IN ('pendiente', 'error')",
+  )
+    .pluck()
+    .get();

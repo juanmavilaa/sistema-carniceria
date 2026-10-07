@@ -51,12 +51,7 @@ export function crearServicioFacturacion(ctx) {
         'Monto desde el cual la Factura B exige identificar al cliente (verificar valor vigente)',
       );
     }
-    const pendientes = db()
-      .prepare(
-        "SELECT COUNT(*) FROM ventas WHERE estado = 'completada' AND estado_fiscal IN ('pendiente', 'error')",
-      )
-      .pluck()
-      .get();
+    const pendientes = repoVentas.contarPendientesFiscales(db());
     return { ...est, configuracion: c, faltantes, certificados: certs, pendientes };
   }
 

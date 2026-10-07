@@ -68,3 +68,20 @@ export const historial = (db, limite, desde) =>
        (SELECT COALESCE(SUM(v.total), 0) FROM ventas v WHERE v.caja_id = c.id AND v.estado = 'completada') AS total_ventas
      FROM cajas c ORDER BY c.id DESC LIMIT ? OFFSET ?`,
   ).all(limite, desde);
+
+export const asignarReferencia = (db, movimientoId, referenciaId) =>
+  sql(db, 'UPDATE caja_movimientos SET referencia_id = ? WHERE id = ?').run(referenciaId, movimientoId);
+
+export const ventasDeCaja = (db, cajaId) =>
+  sql(
+    db,
+    "SELECT COUNT(*) AS cantidad, COALESCE(SUM(total), 0) AS total FROM ventas WHERE caja_id = ? AND estado = 'completada'",
+  ).get(cajaId);
+
+export const pagosDeVentasDeCaja = (db, cajaId) =>
+  sql(
+    db,
+    'SELECT COALESCE(SUM(p.monto), 0) FROM venta_pagos p JOIN ventas v ON v.id = p.venta_id WHERE v.caja_id = ?',
+  )
+    .pluck()
+    .get(cajaId);

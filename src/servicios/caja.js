@@ -96,11 +96,7 @@ export function crearServicioCaja(ctx) {
     if (!caja) throw noEncontrado('la caja');
     const porMedio = repo.esperadoPorMedio(db(), cajaId).filter((m) => m.activo || m.movimientos > 0);
     const porTipo = Object.fromEntries(repo.totalesPorTipo(db(), cajaId).map((t) => [t.tipo, t]));
-    const ventas = db()
-      .prepare(
-        "SELECT COUNT(*) AS cantidad, COALESCE(SUM(total), 0) AS total FROM ventas WHERE caja_id = ? AND estado = 'completada'",
-      )
-      .get(cajaId);
+    const ventas = repo.ventasDeCaja(db(), cajaId);
     return {
       caja,
       por_medio: porMedio,
@@ -176,12 +172,7 @@ export function crearServicioCaja(ctx) {
   function verificarIntegridad(cajaId) {
     const r = resumen(cajaId);
     const sumaMovimientos = r.movimientos.reduce((s, m) => s + m.monto, 0);
-    const pagosVentas = db()
-      .prepare(
-        `SELECT COALESCE(SUM(p.monto), 0) FROM venta_pagos p JOIN ventas v ON v.id = p.venta_id WHERE v.caja_id = ?`,
-      )
-      .pluck()
-      .get(cajaId);
+    const pagosVentas = repo.pagosDeVentasDeCaja(db(), cajaId);
     const movVentas = r.movimientos.filter((m) => m.tipo === 'venta').reduce((s, m) => s + m.monto, 0);
     const errores = [];
     if (sumaMovimientos !== r.totales.esperado_total)

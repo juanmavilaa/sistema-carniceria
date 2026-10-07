@@ -1,6 +1,6 @@
 // Arranque de la aplicación: diseño general, navegación, tema y atajos globales.
 import { estado, recargarEstado, alCambiarEstado } from './estado.js';
-import { alCambiarAutorizacion, salirModoDuenio, segundosRestantes, tokenDuenio } from './api.js';
+import { alCambiarAutorizacion, get, salirModoDuenio, segundosRestantes, tokenDuenio } from './api.js';
 import { $, abrirModal, hayModalAbierto, html, icono, mostrarError, pintar, refrescarIconos } from './ui.js';
 
 const VISTAS = [
@@ -46,6 +46,20 @@ const VISTAS = [
 ];
 
 let vistaActual = null;
+let alertasStock = 0;
+
+/** Cantidad de productos con stock bajo o negativo, para la insignia del menú. */
+async function actualizarAlertasStock() {
+  try {
+    const r = await get('/stock/alertas');
+    if (r.cantidad !== alertasStock) {
+      alertasStock = r.cantidad;
+      pintarLateral();
+    }
+  } catch {
+    /* sin conexión: se reintenta en la próxima navegación */
+  }
+}
 let rutaActual = null;
 
 // ------------------------------------------------------------------ Tema y apariencia
@@ -133,7 +147,13 @@ function pintarLateral() {
           data-ruta="${v.ruta}"
           ${v.ruta === rutaActual ? html`aria-current="page"` : ''}
           title="${v.titulo} (${v.atajo})"
-          >${icono(v.icono)}<span>${v.titulo}</span><span class="atajo">${v.atajo}</span></a
+          >${icono(v.icono)}<span>${v.titulo}</span>${
+            v.ruta === 'stock' && alertasStock
+              ? html`<span class="insignia insignia-aviso" title="Productos con stock bajo o negativo"
+                  >${alertasStock}</span
+                >`
+              : ''
+          }<span class="atajo">${v.atajo}</span></a
         >`,
     ),
   );
@@ -207,6 +227,7 @@ async function cargarRuta() {
     }
   }
   rutaActual = definicion.ruta;
+  actualizarAlertasStock();
   document.title = `${definicion.titulo} · ${estado.configuracion?.comercio?.nombre ?? 'Carnicería'}`;
   pintarLateral();
   const contenedor = $('#vista');
@@ -234,11 +255,11 @@ async function montarAsistente() {
   document.title = 'Bienvenida · Configuración inicial';
   const modulo = await import('./vistas/asistente.js');
   vistaActual = await modulo.montar($('#raiz'), {
-    alTerminar: async () => {
+    alTerminar: async (destino = 'caja') => {
       await recargarEstado();
       $('#raiz').innerHTML = '';
       pintarEstructura();
-      navegar('caja');
+      navegar(destino);
     },
   });
 }

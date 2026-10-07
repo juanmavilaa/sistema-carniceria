@@ -472,6 +472,7 @@ export async function montar(contenedor) {
 
   async function nuevaCompra() {
     if (!proveedores.length) return editar(null);
+    const ingresos = (await get('/ingresos').catch(() => [])).filter((i) => !i.compra_id);
     const m = abrirModal({
       titulo: 'Registrar compra',
       iconoTitulo: 'file-text',
@@ -499,6 +500,21 @@ export async function montar(contenedor) {
             placeholder="Ej.: 2 medias reses, 1 cajón de pollo"
           ></textarea>
         </div>
+        <div class="campo">
+          <label for="c-ingreso">Vincular a un ingreso de mercadería (opcional)</label>
+          <select id="c-ingreso" class="entrada">
+            <option value="">Ninguno</option>
+            ${ingresos.map(
+              (i) =>
+                html`<option value="${i.id}" data-costo="${i.costo_total ?? ''}">
+                  ${fecha(i.fecha)} ·
+                  ${i.descripcion}${i.proveedor ? ` · ${i.proveedor}` : ''}${
+                    i.costo_total != null ? ` · ${pesos(i.costo_total)}` : ''
+                  }
+                </option>`,
+            )}
+          </select>
+        </div>
         <p class="ayuda-campo">
           Para que suba el stock, cargá la mercadería en la pantalla Mercadería (ahí también podés registrar
           la compra en el mismo paso).
@@ -510,10 +526,15 @@ export async function montar(contenedor) {
         ><button class="btn btn-primario" data-aceptar>${icono('save')} Guardar compra</button>`,
     });
     const d = m.dialogo;
+    $('#c-ingreso', d).addEventListener('change', (e) => {
+      const costo = e.target.selectedOptions[0]?.dataset.costo;
+      if (costo && !$('#c-total', d).value.trim()) $('#c-total', d).value = pesosEditable(Number(costo));
+    });
     const guardar = async (e) => {
       e?.preventDefault();
       const total = parsearPesos($('#c-total', d).value);
       if (!total || total <= 0) return ($('#c-error', d).textContent = 'Escribí el total de la compra.');
+      const ingreso = $('#c-ingreso', d).value;
       try {
         await post('/compras', {
           proveedor_id: Number($('#c-prov', d).value),
@@ -521,6 +542,7 @@ export async function montar(contenedor) {
           numero_comprobante: $('#c-nro', d).value.trim() || null,
           total,
           detalle: $('#c-detalle', d).value.trim() || null,
+          ingreso_id: ingreso ? Number(ingreso) : null,
         });
         m.cerrar(true);
       } catch (err) {

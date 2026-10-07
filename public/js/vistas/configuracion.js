@@ -878,13 +878,13 @@ export async function montar(contenedor) {
                   <label for="f-modo">Modo</label
                   ><select id="f-modo" class="entrada">
                     <option value="deshabilitado" ${f.modo === 'deshabilitado' ? crudo('selected') : ''}>
-                      Deshabilitada (las ventas quedan "no facturadas")
+                      Deshabilitada
                     </option>
                     <option value="simulado" ${f.modo === 'simulado' ? crudo('selected') : ''}>
-                      Simulada — solo para pruebas, SIN validez fiscal
+                      Simulada (pruebas, sin validez)
                     </option>
                     <option value="arca" ${f.modo === 'arca' ? crudo('selected') : ''}>
-                      ARCA (pendiente de implementación)
+                      ARCA (pendiente)
                     </option>
                   </select>
                 </div>

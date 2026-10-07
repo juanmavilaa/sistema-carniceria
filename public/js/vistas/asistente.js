@@ -169,19 +169,20 @@ export async function montar(raiz, { alTerminar }) {
             </button>
             <button
               class="opcion-grande"
-              data-ejemplo="no"
-              aria-pressed="${datos.datos_ejemplo ? 'false' : 'true'}"
+              data-ejemplo="importar"
+              aria-pressed="${datos.importar ? 'true' : 'false'}"
             >
-              ${icono('file-spreadsheet')}<strong>Empezar vacío</strong
-              ><span>Cargás tus productos a mano o importás tu planilla de Excel desde Productos.</span>
+              ${icono('file-spreadsheet')}<strong>Importar mi planilla</strong
+              ><span>Al terminar se abre la importación de productos desde Excel o CSV.</span>
             </button>
-            <div class="opcion-grande" style="cursor: default">
-              ${icono('info')}<strong>Podés cambiarlo</strong
-              ><span
-                >Los productos de ejemplo se pueden editar, desactivar o reemplazar importando una
-                planilla.</span
-              >
-            </div>
+            <button
+              class="opcion-grande"
+              data-ejemplo="no"
+              aria-pressed="${!datos.datos_ejemplo && !datos.importar ? 'true' : 'false'}"
+            >
+              ${icono('package')}<strong>Empezar vacío</strong
+              ><span>Cargás tus productos a mano desde la pantalla Productos.</span>
+            </button>
           </div>`;
     }
   }
@@ -261,6 +262,7 @@ export async function montar(raiz, { alTerminar }) {
       b.addEventListener('click', (e) => {
         e.preventDefault();
         datos.datos_ejemplo = b.dataset.ejemplo === 'si';
+        datos.importar = b.dataset.ejemplo === 'importar';
         render();
       }),
     );
@@ -319,7 +321,14 @@ export async function montar(raiz, { alTerminar }) {
         categorias_gasto: datos.categorias_gasto,
         datos_ejemplo: datos.datos_ejemplo,
       });
-      await alTerminar();
+      if (datos.importar) {
+        try {
+          sessionStorage.setItem('abrir-importacion', '1');
+        } catch {
+          /* sin almacenamiento */
+        }
+      }
+      await alTerminar(datos.importar ? 'productos' : 'caja');
     } catch (e) {
       mostrarError(e);
       boton.disabled = false;

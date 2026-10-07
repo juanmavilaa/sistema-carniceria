@@ -99,13 +99,7 @@ export function crearServicioStock(ctx) {
 
   /** Verificación de integridad: el stock actual coincide con la suma de movimientos. */
   function verificarIntegridad() {
-    const diferencias = ctx.db
-      .prepare(
-        `SELECT p.id, p.nombre, p.stock_actual, COALESCE(SUM(m.cantidad), 0) AS suma
-         FROM productos p LEFT JOIN movimientos_stock m ON m.producto_id = p.id
-         GROUP BY p.id HAVING p.stock_actual <> suma`,
-      )
-      .all();
+    const diferencias = repo.diferenciasIntegridad(ctx.db);
     return { ok: diferencias.length === 0, diferencias };
   }
 

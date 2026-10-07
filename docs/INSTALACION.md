@@ -1,0 +1,88 @@
+# Instalación en la PC de la carnicería
+
+Guía paso a paso para dejar el sistema funcionando en una PC con Windows 10 u 11.
+
+## 1. Lo que se necesita
+
+- PC con Windows 10/11, 4 GB de RAM o más, pantalla de 1366×768 o mayor.
+- Google Chrome o Microsoft Edge (Edge ya viene con Windows).
+- Lector de códigos de barras USB (que funcione "como teclado").
+- Impresora térmica de tickets de 58 u 80 mm con su controlador para Windows (opcional).
+- Internet **solo durante la instalación**. Después el sistema funciona sin conexión.
+
+## 2. Instalar Node.js
+
+1. Entrar a <https://nodejs.org/es> y descargar la versión **LTS** (22 o más nueva).
+2. Ejecutar el instalador y aceptar las opciones que vienen marcadas.
+3. No hace falta instalar las "herramientas para módulos nativos".
+
+## 3. Copiar el sistema
+
+1. Copiar la carpeta completa del sistema a un lugar fijo, por ejemplo `C:\Carniceria`.
+   Evitar el Escritorio o carpetas sincronizadas (OneDrive), y rutas con apóstrofos (`'`).
+2. Hacer doble clic en **`instalar.bat`**. El script:
+   - verifica que Node.js esté instalado y sea una versión compatible;
+   - instala los componentes del sistema (necesita internet);
+   - crea la carpeta `data` (base de datos, respaldos y registros) y el archivo `.env`;
+   - crea en el escritorio el acceso directo **"Carnicería - Caja"**.
+
+## 4. Primer arranque
+
+1. Abrir el acceso directo **"Carnicería - Caja"**. Se abre una ventana sin barras de navegador.
+2. Aparece el **asistente de configuración inicial**: nombre del comercio, **PIN del dueño**, medios de pago,
+   categorías y cómo cargar los productos (ejemplo, planilla o vacío).
+3. Anotar el PIN en un lugar seguro: se pide para configuración, anulaciones, precios, descuentos grandes,
+   ajustes de stock y restauraciones.
+
+Para que el sistema se abra solo al prender la PC, ejecutar **`iniciar-con-windows.bat`**
+(se deshace con `quitar-inicio-con-windows.bat`). Para cerrarlo del todo: **`detener.bat`**.
+
+## 5. Configurar el lector de códigos de barras
+
+El sistema espera que el lector "escriba" el código como un teclado y termine con **Enter**.
+Casi todos los lectores USB vienen así de fábrica. Para verificarlo:
+
+1. Abrir el Bloc de notas y escanear un producto: tiene que aparecer el número completo y pasar de renglón.
+2. Si no pasa de renglón, escanear en el manual del lector el código de configuración **"Suffix: CR"** o
+   **"Agregar Enter"**.
+3. Si aparecen letras o símbolos raros, configurar en el lector la **distribución de teclado** igual a la de
+   Windows (normalmente "Español Latinoamérica"), o usar el modo "Alt+Keypad" si el lector lo tiene.
+4. Para las etiquetas de la balanza, habilitar **EAN-13** con el **dígito verificador** (es lo habitual).
+5. Probar en la Caja: con la caja abierta, escanear un producto. El campo de escaneo siempre tiene el foco.
+
+## 6. Configurar la impresora térmica
+
+1. Instalar el controlador de la impresora (lo da el fabricante) y hacer una página de prueba desde Windows.
+2. En Windows › Impresoras, poner la térmica como **impresora predeterminada** y configurar el tamaño de papel
+   (80 mm o 58 mm de ancho, largo continuo/"receipt").
+3. En el sistema: Configuración › Ticket › **ancho del papel** (58 u 80 mm), encabezado, pie y logo.
+4. Imprimir un ticket de prueba (Caja › Ventas del día › Ver › Imprimir). En el diálogo de impresión elegir
+   la térmica, **Márgenes: Ninguno**, **Escala: 100 %** y desmarcar **Encabezados y pies de página**.
+   Chrome recuerda estas opciones.
+5. **Opcional, impresión sin diálogo:** en el archivo `.env` agregar la línea `IMPRESION_SILENCIOSA=1`. El
+   ticket sale directo por la impresora predeterminada. Cerrar el sistema con `detener.bat` y volver a abrirlo.
+6. Si se quiere imprimir el ticket automáticamente al cobrar: Configuración › Ticket › "Imprimir el ticket
+   automáticamente al cobrar".
+
+## 7. Respaldos
+
+Por defecto se guardan en `data\respaldos`. Se recomienda configurar un **pendrive** o una carpeta sincronizada
+en Configuración › Respaldos (ver [RESPALDOS.md](RESPALDOS.md)).
+
+## 8. Actualizar el sistema a una versión nueva
+
+1. Cerrar con `detener.bat`.
+2. Hacer un respaldo manual (o copiar la carpeta `data` entera a un pendrive).
+3. Reemplazar todos los archivos del sistema **excepto la carpeta `data` y el archivo `.env`**.
+4. Ejecutar `instalar.bat` de nuevo y abrir el sistema. Las actualizaciones de la base se aplican solas.
+
+## 9. Problemas comunes
+
+| Problema                              | Qué hacer                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| "No se encontró Node.js"              | Instalar Node.js LTS (paso 2) y volver a ejecutar `instalar.bat`.                                |
+| La ventana dice "No se pudo conectar" | Cerrar todo, ejecutar `detener.bat` y abrir de nuevo. Revisar `data\logs`.                       |
+| "El puerto ya está en uso"            | Otro programa usa el puerto 3210: cambiar `PUERTO` en `.env` (por ejemplo 3211).                 |
+| El lector no agrega productos         | Ver la sección 5. Probar en el Bloc de notas.                                                    |
+| El ticket sale cortado o con márgenes | Ver la sección 6: márgenes "Ninguno", escala 100 % y ancho de papel correcto.                    |
+| Olvidé el PIN                         | No se puede recuperar. Restaurar un respaldo con PIN conocido o volver a cero (`npm run reset`). |

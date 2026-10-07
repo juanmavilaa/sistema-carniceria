@@ -136,8 +136,7 @@ export function crearServicioProveedores(ctx) {
           creado_en: ctx.ahora(),
         }),
       );
-      if (cajaMovimientoId)
-        db().prepare('UPDATE caja_movimientos SET referencia_id = ? WHERE id = ?').run(id, cajaMovimientoId);
+      if (cajaMovimientoId) repoCaja.asignarReferencia(db(), cajaMovimientoId, id);
       return repo.obtenerPago(db(), id);
     })();
   }
