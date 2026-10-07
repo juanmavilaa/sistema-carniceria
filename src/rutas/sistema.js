@@ -215,7 +215,8 @@ export default async function rutasSistema(app, { ctx, autorizado, exigirPin }) 
 
   // ------------------------------------------------------------------- Sistema
   app.post('/sistema/apagar', async () => {
-    setTimeout(() => app.close().then(() => process.exit(0)), 200).unref?.();
+    // ctx.apagar lo define el punto de entrada (src/index.js); en pruebas no existe.
+    if (ctx.apagar) setTimeout(() => ctx.apagar(), 200);
     return { ok: true, mensaje: 'El sistema se está cerrando.' };
   });
 

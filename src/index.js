@@ -41,6 +41,7 @@ async function cerrar() {
   process.exit(0);
 }
 let intervalo;
+ctx.apagar = cerrar;
 
 try {
   await app.listen({ port: puerto, host: '127.0.0.1' });
