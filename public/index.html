@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es-AR" data-tema="claro">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Caja · Carnicería</title>
+    <meta name="description" content="Sistema de caja y stock para carnicería" />
+    <link rel="icon" href="img/icono.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="css/app.css" />
+    <style id="estilo-impresion"></style>
+    <script>
+      // Aplica el tema guardado antes de pintar, para evitar un parpadeo.
+      try {
+        const t = localStorage.getItem('tema');
+        const oscuro =
+          t === 'oscuro' || ((!t || t === 'sistema') && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+      } catch {
+        /* sin almacenamiento local */
+      }
+    </script>
+    <script src="vendor/lucide.min.js" defer></script>
+    <script type="module" src="js/app.js"></script>
+  </head>
+  <body>
+    <a href="#vista" class="oculto-visual">Saltar al contenido</a>
+    <div id="raiz">
+      <div class="vacio" style="margin-top: 20vh">Cargando…</div>
+    </div>
+    <div id="zona-impresion" aria-hidden="true"></div>
+    <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  </body>
+</html>

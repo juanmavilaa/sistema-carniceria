@@ -1,0 +1,9 @@
+node_modules/
+data/
+!data/.gitkeep
+.env
+coverage/
+test-results/
+playwright-report/
+tests/.tmp/
+*.log

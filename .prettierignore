@@ -1,0 +1,9 @@
+node_modules
+public/vendor
+data
+coverage
+test-results
+playwright-report
+docs/capturas
+package-lock.json
+tests/.tmp

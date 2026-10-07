@@ -1,0 +1,42 @@
+{
+  "name": "sistema-carniceria",
+  "version": "1.0.0",
+  "description": "Sistema de caja y stock para carnicería (DRIFT)",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "lint": "eslint . && prettier --check .",
+    "formatear": "prettier --write . && eslint --fix .",
+    "test": "npm run lint && npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test --experimental-test-coverage --test-coverage-include=src/servicios/** --test-coverage-include=src/balanza/** --test-coverage-include=src/compartido/** --test-coverage-include=src/facturacion/** --test-coverage-lines=85 --test-coverage-functions=85 --test-coverage-branches=75 --test-reporter=spec --test-reporter-destination=stdout \"tests/unit/**/*.test.js\" \"tests/integracion/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "seed": "node scripts/seed.js",
+    "reset": "node scripts/reset.js",
+    "vendorizar": "node scripts/vendorizar.js"
+  },
+  "dependencies": {
+    "@fastify/static": "^10.1.5",
+    "better-sqlite3": "^13.0.3",
+    "fastify": "^5.12.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.63.0",
+    "chart.js": "^4.5.1",
+    "eslint": "^10.12.0",
+    "globals": "^17.13.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
+    "lucide": "^1.52.0",
+    "prettier": "^3.9.9",
+    "qrcode-generator": "^2.0.4",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}
