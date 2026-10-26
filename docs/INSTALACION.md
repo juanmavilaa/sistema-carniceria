@@ -4,27 +4,38 @@ Guía paso a paso para dejar el sistema funcionando en una PC con Windows 10 u 1
 
 ## 1. Lo que se necesita
 
-- PC con Windows 10/11, 4 GB de RAM o más, pantalla de 1366×768 o mayor.
+- PC con **Windows 10 u 11 de 64 bits**, 4 GB de RAM o más, pantalla de 1366×768 o mayor.
 - Google Chrome o Microsoft Edge (Edge ya viene con Windows).
 - Lector de códigos de barras USB (que funcione "como teclado").
 - Impresora térmica de tickets de 58 u 80 mm con su controlador para Windows (opcional).
-- Internet **solo durante la instalación**. Después el sistema funciona sin conexión.
+- **No hace falta internet ni instalar Node.js** si se usa el paquete completo (recomendado).
 
-## 2. Instalar Node.js
+Consumo medido: el servidor usa unos 70 MB de RAM y nada de CPU en reposo; la ventana del sistema, unos
+130 MB.
 
-1. Entrar a <https://nodejs.org/es> y descargar la versión **LTS** (22 o más nueva).
-2. Ejecutar el instalador y aceptar las opciones que vienen marcadas.
-3. No hace falta instalar las "herramientas para módulos nativos".
+## 2. Armar el paquete (en la PC donde está el sistema)
 
-## 3. Copiar el sistema
+1. En la carpeta del sistema ejecutar `npm run empaquetar`. Genera `dist\SistemaCarniceria.zip` (unos
+   40 MB): trae el sistema, Node.js y todos los componentes, sin datos.
+2. Copiar `SistemaCarniceria.zip` al pendrive.
 
-1. Copiar la carpeta completa del sistema a un lugar fijo, por ejemplo `C:\Carniceria`.
-   Evitar el Escritorio o carpetas sincronizadas (OneDrive), y rutas con apóstrofos (`'`).
-2. Hacer doble clic en **`instalar.bat`**. El script:
-   - verifica que Node.js esté instalado y sea una versión compatible;
-   - instala los componentes del sistema (necesita internet);
+## 3. Instalar en la PC del local
+
+1. Conectar el pendrive y copiar `SistemaCarniceria.zip` al Escritorio.
+2. Clic derecho sobre el archivo › **Extraer todo…** › en "Destino" escribir `C:\` › **Extraer**.
+   Queda la carpeta `C:\SistemaCarniceria`. Evitar OneDrive y rutas con apóstrofos.
+3. Entrar a `C:\SistemaCarniceria` y hacer doble clic en **`instalar.bat`**. Si Windows muestra "Windows
+   protegió su PC", tocar **Más información › Ejecutar de todas formas**. El script:
+   - detecta que el paquete trae Node.js y los componentes (no usa internet);
    - crea la carpeta `data` (base de datos, respaldos y registros) y el archivo `.env`;
    - crea en el escritorio el acceso directo **"Carnicería - Caja"**.
+4. Borrar el .zip del Escritorio (ya no se usa).
+
+> **Alternativa sin paquete:** copiar la carpeta del proyecto, instalar Node.js LTS desde <https://nodejs.org/es>
+> y ejecutar `instalar.bat`, que en ese caso descarga los componentes (necesita internet una vez).
+
+> **Llevar datos de esta PC a la otra:** en la PC vieja, Configuración › Respaldos › Descargar el último
+> respaldo; en la nueva, después del asistente, Configuración › Respaldos › Restaurar desde un archivo.
 
 ## 4. Primer arranque
 

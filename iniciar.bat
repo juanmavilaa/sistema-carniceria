@@ -20,15 +20,20 @@ call :responde 2
 if not errorlevel 1 goto :abrir
 
 rem --- Levantar el servidor en segundo plano ---------------------------------
-where node >nul 2>nul
-if errorlevel 1 (
-  echo No se encontró Node.js. Ejecutá instalar.bat primero.
-  pause
-  exit /b 1
+rem Usa el Node.js incluido en la carpeta "runtime" (paquete para pendrive) o, si no está, el instalado.
+set "NODE=%~dp0runtime\node.exe"
+if not exist "%NODE%" (
+  set "NODE=node"
+  where node >nul 2>nul
+  if errorlevel 1 (
+    echo No se encontró Node.js. Ejecutá instalar.bat primero.
+    pause
+    exit /b 1
+  )
 )
 if not exist "data\logs" mkdir "data\logs"
 powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ^
-  "Start-Process -FilePath 'node' -ArgumentList 'src/index.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden -RedirectStandardError '%~dp0data\logs\arranque-error.log'"
+  "Start-Process -FilePath '%NODE%' -ArgumentList 'src/index.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden -RedirectStandardError '%~dp0data\logsrranque-error.log'"
 
 rem --- Esperar a que responda /api/salud (hasta 30 segundos) -----------------
 call :responde 30
@@ -42,6 +47,8 @@ if errorlevel 1 (
 )
 
 :abrir
+rem Sin extensiones, sincronización ni servicios en segundo plano, y sin aceleración gráfica
+rem (ahorra unos 90 MB de memoria; la interfaz es simple y no la necesita).
 rem --- Abrir Chrome o Edge en modo aplicación --------------------------------
 set "NAVEGADOR="
 if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "NAVEGADOR=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
@@ -54,7 +61,7 @@ set "EXTRA="
 if "%IMPRESION_SILENCIOSA%"=="1" set "EXTRA=--kiosk-printing"
 
 if defined NAVEGADOR (
-  start "" "%NAVEGADOR%" --app=%URL% --start-maximized --user-data-dir="%~dp0data\navegador" --no-first-run --lang=es-419 --disable-features=Translate %EXTRA%
+  start "" "%NAVEGADOR%" --app=%URL% --start-maximized --user-data-dir="%~dp0data\navegador" --no-first-run --no-default-browser-check --lang=es-419 --disable-extensions --disable-sync --disable-background-networking --disable-component-update --disable-default-apps --disable-gpu --renderer-process-limit=1 --disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,AudioServiceOutOfProcess %EXTRA%
 ) else (
   start "" %URL%
 )

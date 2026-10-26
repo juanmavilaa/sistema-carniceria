@@ -54,8 +54,14 @@ export function crearContexto({ dataDir, rutaBase, reloj, logger, fabricaFactura
   s.respaldos = crearServicioRespaldos(ctx);
   s.asistente = crearServicioAsistente(ctx);
   s.balanza = crearServicioBalanza(ctx);
+  /** Mantenimiento liviano de SQLite: actualiza estadísticas para que las consultas sigan siendo rápidas. */
+  ctx.optimizar = () => {
+    if (ctx.db.open) ctx.db.pragma('optimize');
+  };
   ctx.cerrar = () => {
-    if (ctx.db.open) ctx.db.close();
+    if (!ctx.db.open) return;
+    ctx.optimizar();
+    ctx.db.close();
   };
   return ctx;
 }

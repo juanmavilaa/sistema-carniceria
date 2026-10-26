@@ -1,4 +1,5 @@
 // Utilidades de interfaz: plantillas seguras, íconos, modales, avisos y confirmaciones.
+import { ICONOS } from '/vendor/iconos.js';
 import {
   formatearPesos,
   formatearCantidad,
@@ -52,14 +53,36 @@ export function html(partes, ...valores) {
   return new Crudo(salida);
 }
 
-/** Ícono de Lucide (se dibuja con refrescarIconos). */
-export const icono = (nombre, clase = '') =>
-  crudo(`<i data-lucide="${nombre}" class="${clase}" aria-hidden="true"></i>`);
-
-export function refrescarIconos(raiz = document) {
-  if (window.lucide?.createIcons) {
-    window.lucide.createIcons({ attrs: { 'aria-hidden': 'true', focusable: 'false' }, root: raiz });
+/** SVG de un ícono de Lucide (solo los que usa la interfaz, ver scripts/vendorizar.js). */
+const cacheIconos = new Map();
+function svgIcono(nombre, clase = '') {
+  const clave = `${nombre}|${clase}`;
+  if (!cacheIconos.has(clave)) {
+    const nodos = ICONOS[nombre] ?? [];
+    const hijos = nodos
+      .map(
+        ([etiqueta, attrs]) =>
+          `<${etiqueta} ${Object.entries(attrs)
+            .map(([k, v]) => `${k}="${v}"`)
+            .join(' ')}/>`,
+      )
+      .join('');
+    cacheIconos.set(
+      clave,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-${nombre} ${clase}" aria-hidden="true" focusable="false">${hijos}</svg>`,
+    );
   }
+  return cacheIconos.get(clave);
+}
+
+/** Ícono como SVG en línea. */
+export const icono = (nombre, clase = '') => crudo(svgIcono(nombre, clase));
+
+/** Convierte marcas <i data-lucide="..."> que pudieran quedar en SVG. */
+export function refrescarIconos(raiz = document) {
+  raiz.querySelectorAll?.('i[data-lucide]').forEach((i) => {
+    i.outerHTML = svgIcono(i.dataset.lucide, i.className);
+  });
 }
 
 /** Reemplaza el contenido de un elemento. */
@@ -85,7 +108,7 @@ export function mejorarArchivos(raiz) {
     const boton = document.createElement('label');
     boton.htmlFor = input.id;
     boton.className = 'btn';
-    boton.innerHTML = '<i data-lucide="folder-open" aria-hidden="true"></i> Elegir archivo';
+    boton.innerHTML = `${svgIcono('folder-open')} Elegir archivo`;
     const nombre = document.createElement('span');
     nombre.className = 'archivo-nombre';
     nombre.textContent = 'Ningún archivo elegido';

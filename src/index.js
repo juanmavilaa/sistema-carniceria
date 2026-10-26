@@ -25,6 +25,7 @@ ctx.logger = app.log;
 
 function respaldoDiario() {
   try {
+    ctx.optimizar();
     const r = ctx.servicios.respaldos.automaticoDiario();
     if (r) app.log.info({ archivo: r.archivo }, 'Respaldo diario creado');
   } catch (e) {

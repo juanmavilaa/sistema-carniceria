@@ -21,6 +21,8 @@ const HOST_PERMITIDO = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 export async function construirApp(ctx, { logger = false } = {}) {
   const app = Fastify({
     logger,
+    // No se registra cada pedido: solo advertencias y errores (evita escrituras a disco constantes).
+    disableRequestLogging: true,
     bodyLimit: 10 * 1024 * 1024,
     schemaErrorFormatter: formatearErrorEsquema,
     ajv: { customOptions: { coerceTypes: 'array', removeAdditional: false, allErrors: false } },
@@ -105,7 +107,17 @@ export async function construirApp(ctx, { logger = false } = {}) {
     { prefix: '/api' },
   );
 
-  await app.register(fastifyStatic, { root: join(raiz, 'public'), prefix: '/', index: ['index.html'] });
+  await app.register(fastifyStatic, {
+    root: join(raiz, 'public'),
+    prefix: '/',
+    index: ['index.html'],
+    // Las librerías grandes casi no cambian: el navegador las guarda 7 días. El resto se revalida (respuesta 304).
+    cacheControl: false,
+    setHeaders(res, ruta) {
+      const grande = /[\\/]vendor[\\/](chart|jspdf|xlsx|qrcode)/.test(ruta);
+      res.header('cache-control', grande ? 'public, max-age=604800' : 'no-cache');
+    },
+  });
   await app.register(fastifyStatic, {
     root: join(raiz, 'src', 'compartido'),
     prefix: '/compartido/',

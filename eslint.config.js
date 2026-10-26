@@ -11,6 +11,7 @@ export default [
       'test-results/**',
       'playwright-report/**',
       'tests/.tmp/**',
+      'dist/**',
     ],
   },
   js.configs.recommended,

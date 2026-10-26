@@ -1,5 +1,23 @@
 # Cambios
 
+## 1.1.0 — Optimización y paquete para pendrive
+
+### Agregado
+
+- `npm run empaquetar`: arma `dist/SistemaCarniceria.zip` con Node.js incluido, solo dependencias de
+  producción y el binario de SQLite para Windows. Se instala sin internet y sin instalar Node.js.
+- `instalar.bat` e `iniciar.bat` usan el Node.js del paquete (`runtime\node.exe`) si está.
+
+### Optimizado
+
+- Íconos: de la librería completa (446 KB, más de 2.000 íconos) a solo los 76 que usa la interfaz (16 KB).
+- Registro: ya no se escribe una línea por pedido (de ~74 KB a ~0,2 KB cada 60 pedidos).
+- Caché del navegador para las librerías grandes; mantenimiento de SQLite (`PRAGMA optimize`) cada hora y
+  al cerrar.
+- Ventana del sistema sin extensiones, sincronización, servicios en segundo plano ni aceleración gráfica:
+  de ~215 MB a ~130 MB de memoria.
+- Corregido el ícono "+" del botón Agregar de la caja, que se veía casi invisible.
+
 ## 1.0.1 — Revisión previa a la entrega
 
 ### Corregido

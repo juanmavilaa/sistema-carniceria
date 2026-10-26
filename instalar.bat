@@ -10,22 +10,27 @@ echo     Instalación del sistema de carnicería
 echo  ============================================
 echo.
 
-rem --- 1. Verificar Node.js -------------------------------------------------
+rem --- 1. Node.js: el incluido en el paquete o el instalado en la PC ---------
+if exist "runtime\node.exe" if exist "node_modules\fastify" (
+  echo  [OK] Paquete completo: incluye Node.js y todos los componentes. No hace falta internet.
+  goto :datos
+)
+
 where node >nul 2>nul
 if errorlevel 1 goto :sin_node
-
 for /f "tokens=1 delims=v." %%v in ('node -v') do set "NODE_MAYOR=%%v"
 if %NODE_MAYOR% LSS 22 goto :node_viejo
 echo  [OK] Node.js encontrado:
 node -v
 
-rem --- 2. Dependencias de producción ----------------------------------------
+rem --- 2. Dependencias de producción (solo si no vienen en el paquete) -------
 echo.
 echo  Instalando los componentes del sistema (necesita internet solo esta vez)...
 call npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 if errorlevel 1 goto :error_npm
 echo  [OK] Componentes instalados.
 
+:datos
 rem --- 3. Configuración y carpeta de datos ----------------------------------
 if not exist ".env" copy ".env.example" ".env" >nul
 if not exist "data" mkdir "data"
@@ -58,9 +63,9 @@ exit /b 0
 :sin_node
 echo  [X] No se encontró Node.js en esta PC.
 echo.
-echo      1. Entrá a https://nodejs.org/es y descargá la versión "LTS".
-echo      2. Instalala con las opciones que vienen marcadas (Siguiente, Siguiente...).
-echo      3. Cerrá esta ventana y volvé a ejecutar instalar.bat.
+echo      Opción A (recomendada): usá el paquete completo para pendrive, que ya trae Node.js.
+echo      Opción B: entrá a https://nodejs.org/es, descargá la versión "LTS", instalala
+echo                y volvé a ejecutar instalar.bat.
 echo.
 pause
 exit /b 1

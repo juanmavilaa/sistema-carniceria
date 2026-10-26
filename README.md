@@ -33,6 +33,9 @@ lector de códigos de barras, y con letra grande.
 
 ## Instalación en la PC del local
 
+**Con pendrive (recomendado):** `npm run empaquetar` genera `dist/SistemaCarniceria.zip` con todo incluido
+(también Node.js); en la otra PC se descomprime en `C:\` y se ejecuta `instalar.bat`. No necesita internet.
+
 Ver la guía paso a paso en [docs/INSTALACION.md](docs/INSTALACION.md). En resumen:
 
 1. Instalar Node.js LTS.
@@ -61,6 +64,7 @@ npm test             # TODO: lint + unitarias + integración + cobertura + E2E
 npm run test:unit    # unitarias e integración con cobertura (mínimo 85 %)
 npm run test:e2e     # Playwright: día completo, accesibilidad y capturas
 npm run vendorizar   # vuelve a copiar las librerías del navegador a public/vendor
+npm run empaquetar   # arma dist/SistemaCarniceria.zip para instalar en otra PC con un pendrive
 ```
 
 Las pruebas E2E usan el Chrome instalado (`channel: 'chrome'`). Para usar otro navegador:
