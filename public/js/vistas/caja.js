@@ -72,6 +72,36 @@ export async function montar(contenedor) {
     }
   }
 
+  /**
+   * El carrito guardado en el navegador puede estar desactualizado (cambiaron precios, se restauró un
+   * respaldo, se desactivó un producto): se recalcula con los datos actuales del servidor al abrir la Caja.
+   */
+  async function revalidarCarrito() {
+    if (!carrito.items.length) return;
+    try {
+      const calc = await post('/ventas/calcular', {
+        items: carrito.items.map(({ uid: _u, ...it }) => it),
+        descuento: carrito.descuento,
+        pagos: [],
+      });
+      const cambio = calc.items.some(
+        (it, i) => it.importe !== carrito.items[i].importe || it.descripcion !== carrito.items[i].descripcion,
+      );
+      carrito.items = calc.items.map((it, i) => ({
+        ...it,
+        importe_fijo: carrito.items[i].importe_fijo ?? null,
+        uid: carrito.items[i].uid,
+      }));
+      seleccionado = Math.min(seleccionado, carrito.items.length - 1);
+      guardarCarrito();
+      if (cambio) aviso('Se actualizaron los precios de la venta en curso.', { tipo: 'aviso' });
+    } catch (e) {
+      // Algún producto ya no existe o está desactivado: se descarta la venta guardada.
+      vaciarCarrito();
+      aviso(`Se descartó la venta que estaba en curso: ${e.message}`, { tipo: 'aviso', duracion: 9000 });
+    }
+  }
+
   const totales = () => calcularTotales(carrito.items, carrito.descuento);
 
   function recalcular(item) {
@@ -2042,6 +2072,7 @@ export async function montar(contenedor) {
     }, 50);
   document.addEventListener('focusout', reenfocar);
 
+  await revalidarCarrito();
   await render();
   return {
     teclas,

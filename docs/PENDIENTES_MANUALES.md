@@ -44,6 +44,6 @@ Todo lo demás está implementado y probado.
 ## 5. Instalación
 
 - La PC necesita **internet una sola vez** durante `instalar.bat` (descarga de componentes, incluido el
-  módulo nativo de SQLite). Si el local no tiene internet, preparar la carpeta (con `node_modules`) en otra PC
+  módulo de SQLite, que ya incluye su versión para Windows: no hace falta compilador ni Visual Studio). Si el local no tiene internet, preparar la carpeta (con `node_modules`) en otra PC
   con Windows y la misma versión de Node.js, y copiarla completa.
 - Validar en la PC real con Windows 10/11 (las pruebas automáticas se corrieron en Windows 11 con Chrome).

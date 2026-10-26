@@ -31,6 +31,9 @@ export async function construirApp(ctx, { logger = false } = {}) {
     done(null, body),
   );
 
+  // Pedidos sin cuerpo (por ejemplo los de detener.bat) pueden llegar con cualquier tipo de contenido: se aceptan.
+  app.addContentTypeParser('*', (_req, _payload, done) => done(null, undefined));
+
   // Seguridad: el sistema solo atiende pedidos locales y rechaza pedidos de otros sitios web (CSRF / DNS rebinding).
   app.addHook('onRequest', async (req, reply) => {
     const host = req.headers.host ?? '';

@@ -1,5 +1,24 @@
 # Cambios
 
+## 1.0.1 — Revisión previa a la entrega
+
+### Corregido
+
+- **Instalación en una PC limpia:** `npm ci` intentaba compilar SQLite y fallaba sin Visual Studio. Ahora se usa
+  el binario precompilado (`--ignore-scripts` en `instalar.bat` y `.npmrc`). Verificado con una instalación
+  limpia de solo dependencias de producción.
+- **`detener.bat`:** el servidor rechazaba el pedido de apagado (error 415) y se caía al cierre forzado; ahora
+  cierra de forma ordenada.
+- **Venta en curso desactualizada:** al abrir la Caja se recalcula con los precios y productos actuales (por
+  ejemplo tras una actualización de precios), y se limpia al restaurar un respaldo.
+- **Importes extremos:** se acotan precios (máx. $ 10.000.000) y totales para no perder precisión.
+
+### Pruebas
+
+- Nuevo recorrido E2E (`04-recorrido-completo`) por edición de productos, precios masivos, importación,
+  stock, plantillas, proveedores, todas las secciones de Configuración y cambio de PIN, que falla ante
+  cualquier error de consola.
+
 ## 1.0.0 — 2026-10-07
 
 Primera versión completa.

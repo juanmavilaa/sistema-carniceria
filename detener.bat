@@ -10,7 +10,7 @@ if exist ".env" (
 
 echo Cerrando el sistema de carnicería...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "try { Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 3 -Headers @{ 'x-carniceria' = '1' } 'http://127.0.0.1:%PUERTO%/api/sistema/apagar' | Out-Null; exit 0 } catch { exit 1 }"
+  "try { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 3 -Headers @{ 'x-carniceria' = '1' } 'http://127.0.0.1:%PUERTO%/api/sistema/apagar' | Out-Null; exit 0 } catch { exit 1 }"
 if not errorlevel 1 goto :listo
 
 rem Si no respondió, se cierra el proceso anotado en data\servidor.pid

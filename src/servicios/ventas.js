@@ -11,6 +11,8 @@ import { formatearCantidad, formatearPesos } from '../compartido/dinero.js';
 import { interpretarEtiqueta } from '../balanza/parser.js';
 import { sumarDias } from '../lib/fechas.js';
 
+/** Tope de importes (centavos) para no perder precisión: $ 10.000 millones. */
+const MAX_IMPORTE = 1_000_000_000_000;
 const ORIGENES = ['escaneo', 'balanza', 'busqueda', 'generico'];
 
 export function crearServicioVentas(ctx) {
@@ -126,7 +128,7 @@ export function crearServicioVentas(ctx) {
     const origen = ORIGENES.includes(it.origen) ? it.origen : 'busqueda';
     if (origen === 'generico' || it.producto_id == null) {
       const descripcion = String(it.descripcion ?? '').trim() || 'Varios';
-      if (!Number.isInteger(it.importe) || it.importe <= 0)
+      if (!Number.isInteger(it.importe) || it.importe <= 0 || it.importe > MAX_IMPORTE)
         throw new ErrorNegocio(`El importe del ítem "${descripcion}" no es válido.`);
       return {
         producto_id: null,
@@ -195,6 +197,7 @@ export function crearServicioVentas(ctx) {
     const preparados = items.map(prepararItem);
     const desc = normalizarDescuento(descuento);
     const totales = calcularTotales(preparados, desc);
+    if (totales.subtotal > MAX_IMPORTE) throw new ErrorNegocio('El total de la venta es demasiado grande.');
     const conMedio = (pagos ?? []).map((p) => {
       if (!Number.isInteger(p.monto) || p.monto <= 0)
         throw new ErrorNegocio('Los montos de pago deben ser mayores a cero.');

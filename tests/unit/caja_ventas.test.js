@@ -284,3 +284,44 @@ test('balanza con importe fijo al cobrar', async () => {
   assert.equal(v.venta.items[0].cantidad, 1235, 'peso calculado con el precio del sistema');
   assert.equal(v.venta.items[0].origen, 'balanza');
 });
+
+test('límites de importes: no se pierde precisión con valores absurdos', async () => {
+  const { s, efectivo } = preparar();
+  s.caja.abrir({ fondo_inicial: 0 });
+  const caro = crearProducto(preparar().ctx, { nombre: 'x' }); // producto de otro contexto: solo para validar el alta
+  assert.ok(caro.id);
+  assert.throws(
+    () => s.productos.crear({ nombre: 'Caro', unidad: 'unidad', precio: 2_000_000_000 }),
+    /máximo/,
+  );
+  assert.throws(
+    () => s.productos.crear({ nombre: 'Caro', unidad: 'unidad', precio: 100, costo: 2_000_000_000 }),
+    /costo/,
+  );
+  const limite = s.productos.crear({
+    nombre: 'Límite',
+    unidad: 'unidad',
+    precio: 1_000_000_000,
+    stock_inicial: 5,
+  });
+  await assert.rejects(
+    s.ventas.cobrar({
+      items: [{ producto_id: limite.id, cantidad: 999_999 }],
+      pagos: [{ medio_pago_id: efectivo, monto: 1 }],
+    }),
+    /demasiado grande/,
+  );
+  await assert.rejects(
+    s.ventas.cobrar({
+      items: [{ origen: 'generico', importe: 9_000_000_000_000_000 }],
+      pagos: [{ medio_pago_id: efectivo, monto: 1 }],
+    }),
+    /no es válido/,
+  );
+  const descuentoEnorme = s.ventas.calcular({
+    items: [{ origen: 'generico', importe: 1000 }],
+    descuento: { tipo: 'monto', valor: 1e15 },
+    pagos: [],
+  });
+  assert.equal(descuentoEnorme.totales.total, 0, 'el descuento nunca supera el subtotal');
+});

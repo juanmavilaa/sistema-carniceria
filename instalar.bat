@@ -22,7 +22,7 @@ node -v
 rem --- 2. Dependencias de producción ----------------------------------------
 echo.
 echo  Instalando los componentes del sistema (necesita internet solo esta vez)...
-call npm ci --omit=dev --no-audit --no-fund
+call npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 if errorlevel 1 goto :error_npm
 echo  [OK] Componentes instalados.
 

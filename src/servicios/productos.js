@@ -31,9 +31,9 @@ export function crearServicioProductos(ctx) {
     if (nombre.length > 80)
       throw new ErrorNegocio('El nombre del producto es demasiado largo (máximo 80 letras).');
     if (!['kg', 'unidad'].includes(d.unidad)) throw new ErrorNegocio('La unidad debe ser "kg" o "unidad".');
-    if (!Number.isInteger(d.precio) || d.precio < 0)
-      throw new ErrorNegocio('El precio de venta no es válido.');
-    if (d.costo != null && (!Number.isInteger(d.costo) || d.costo < 0))
+    if (!Number.isInteger(d.precio) || d.precio < 0 || d.precio > 1_000_000_000)
+      throw new ErrorNegocio('El precio de venta no es válido (máximo $ 10.000.000).');
+    if (d.costo != null && (!Number.isInteger(d.costo) || d.costo < 0 || d.costo > 1_000_000_000))
       throw new ErrorNegocio('El costo no es válido.');
     const codigo =
       d.codigo_barras == null || String(d.codigo_barras).trim() === ''

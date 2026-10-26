@@ -1162,6 +1162,11 @@ export async function montar(contenedor) {
       );
       const restaurado = async () => {
         exito('Respaldo restaurado. El sistema se va a recargar.');
+        try {
+          localStorage.removeItem('carrito-en-curso');
+        } catch {
+          /* sin almacenamiento */
+        }
         setTimeout(() => location.reload(), 1200);
       };
       $$('[data-restaurar]', sec).forEach((b) =>
