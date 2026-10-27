@@ -33,7 +33,7 @@ if not exist "%NODE%" (
 )
 if not exist "data\logs" mkdir "data\logs"
 powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ^
-  "Start-Process -FilePath '%NODE%' -ArgumentList 'src/index.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden -RedirectStandardError '%~dp0data\logsrranque-error.log'"
+  "Start-Process -FilePath '%NODE%' -ArgumentList 'src/index.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden -RedirectStandardError '%~dp0data\logs\arranque-error.log'"
 
 rem --- Esperar a que responda /api/salud (hasta 30 segundos) -----------------
 call :responde 30
