@@ -1,12 +1,23 @@
+# Dependencias y paquetes generados
 node_modules/
+dist/
+
+# Datos del comercio: base de datos, respaldos, registros, certificados y perfil del navegador
 data/
 !data/.gitkeep
 .env
+
+# Licencia ligada al equipo: la clave secreta y el archivo de licencia no se versionan
+src/licencia/clave.js
+license.lock
+*.lock
+!package-lock.json
+
+# Pruebas y herramientas
 coverage/
 test-results/
 playwright-report/
 tests/.tmp/
+pruebas_salida/
 *.log
-
 .claude/
-dist/

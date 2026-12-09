@@ -8,6 +8,9 @@ import {
   redondearPrecio,
 } from '../compartido/dinero.js';
 import { normalizar } from '../lib/texto.js';
+import { ALICUOTA_POR_DEFECTO, alicuotaValida } from '../facturacion/iva.js';
+
+/** Un producto se vende con la alícuota de IVA que corresponda (ver Productos › IVA). */
 
 const UNIDADES = {
   kg: 'kg',
@@ -54,6 +57,8 @@ export function crearServicioProductos(ctx) {
       const cat = ctx.servicios.categorias.obtener(categoriaId);
       if (!cat || cat.tipo !== 'producto') throw new ErrorNegocio('La categoría elegida no existe.');
     }
+    const alicuota = d.alicuota_iva ?? ALICUOTA_POR_DEFECTO;
+    if (!alicuotaValida(alicuota)) throw new ErrorNegocio('La alícuota de IVA elegida no es válida.');
     const normal = {
       nombre,
       codigo_barras: codigo,
@@ -64,6 +69,8 @@ export function crearServicioProductos(ctx) {
       costo: d.costo ?? null,
       stock_minimo: stockMinimo,
       activo: d.activo === undefined ? 1 : d.activo ? 1 : 0,
+      alicuota_iva: alicuota,
+      iva_confirmado: d.iva_confirmado === undefined ? 0 : d.iva_confirmado ? 1 : 0,
     };
     if (codigo) {
       const otro = repo.porCodigoBarras(db(), codigo);
@@ -406,6 +413,16 @@ export function crearServicioProductos(ctx) {
     })();
   }
 
+  /** Fija y confirma la alícuota de IVA de todos los productos de una categoría (o sin categoría). Queda auditado. */
+  function confirmarIvaCategoria(categoriaId, alicuota) {
+    if (!alicuotaValida(alicuota)) throw new ErrorNegocio('La alícuota de IVA elegida no es válida.');
+    const cambios = repo.confirmarIvaPorCategoria(db(), categoriaId, alicuota, ctx.ahora());
+    ctx.servicios.auditoria.registrar('iva_productos_confirmado', {
+      detalle: { categoria_id: categoriaId, alicuota_iva: alicuota, productos: cambios },
+    });
+    return { productos: cambios, resumen: repo.resumenIva(db()) };
+  }
+
   return {
     obtener,
     listar,
@@ -416,6 +433,8 @@ export function crearServicioProductos(ctx) {
     actualizar,
     registrarCosto,
     historialPrecios,
+    resumenIva: () => repo.resumenIva(db()),
+    confirmarIvaCategoria,
     importar,
     previsualizarPrecios,
     aplicarPrecios,

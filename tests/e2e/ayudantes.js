@@ -1,5 +1,8 @@
 import { expect } from '@playwright/test';
 
+/** Código de barras de anulación que trae el sistema hasta que el dueño genere uno propio. */
+export const CODIGO_ANULACION = '7798162838854';
+
 /** Evita el diálogo real de impresión y cuenta cuántas veces se imprimió. */
 export async function prepararPagina(page, { tema } = {}) {
   await page.addInitScript((t) => {

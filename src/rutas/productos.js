@@ -10,6 +10,9 @@ const producto = {
   costo: { type: ['integer', 'null'], minimum: 0 },
   stock_minimo: { type: 'integer', minimum: 0 },
   activo: { type: 'boolean' },
+  // Alícuota de IVA (id de FEParamGetTiposIva: 3, 4, 5, 6, 8, 9; 1 = no gravado, 2 = exento) y si ya fue confirmada.
+  alicuota_iva: { type: 'integer', enum: [1, 2, 3, 4, 5, 6, 8, 9] },
+  iva_confirmado: { type: 'boolean' },
 };
 
 const filtroPrecios = objeto(
@@ -49,6 +52,22 @@ export default async function rutasProductos(app, { ctx, autorizado, exigirPin }
       },
     },
     async (req) => s.productos.buscar(req.query.q, req.query.limite ?? 12),
+  );
+  app.get('/productos/iva/resumen', async () => s.productos.resumenIva());
+  app.post(
+    '/productos/iva/categoria',
+    {
+      schema: {
+        body: objeto(
+          { categoria_id: idNulo, alicuota_iva: { type: 'integer', enum: [1, 2, 3, 4, 5, 6, 8, 9] } },
+          ['alicuota_iva'],
+        ),
+      },
+    },
+    async (req) => {
+      exigirPin(req, 'Cambiar el IVA de los productos necesita el PIN del dueño.');
+      return s.productos.confirmarIvaCategoria(req.body.categoria_id ?? null, req.body.alicuota_iva);
+    },
   );
   app.get('/productos/:id', { schema: { params: paramsId } }, async (req) =>
     s.productos.obtener(req.params.id),

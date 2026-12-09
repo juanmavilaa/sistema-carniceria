@@ -52,17 +52,35 @@ export function buscar(db, texto, limite = 12) {
 export const insertar = (db, p) =>
   sql(
     db,
-    `INSERT INTO productos (nombre, nombre_busqueda, codigo_barras, plu, categoria_id, unidad, precio, costo, stock_minimo, stock_actual, activo, creado_en, actualizado_en)
-     VALUES (@nombre, @nombre_busqueda, @codigo_barras, @plu, @categoria_id, @unidad, @precio, @costo, @stock_minimo, 0, @activo, @fecha, @fecha)`,
-  ).run({ ...p, nombre_busqueda: normalizar(p.nombre) }).lastInsertRowid;
+    `INSERT INTO productos (nombre, nombre_busqueda, codigo_barras, plu, categoria_id, unidad, precio, costo, stock_minimo, stock_actual, activo, creado_en, actualizado_en, alicuota_iva, iva_confirmado)
+     VALUES (@nombre, @nombre_busqueda, @codigo_barras, @plu, @categoria_id, @unidad, @precio, @costo, @stock_minimo, 0, @activo, @fecha, @fecha, @alicuota_iva, @iva_confirmado)`,
+  ).run({ alicuota_iva: 4, iva_confirmado: 0, ...p, nombre_busqueda: normalizar(p.nombre) }).lastInsertRowid;
 
 export const actualizar = (db, id, p) =>
   sql(
     db,
     `UPDATE productos SET nombre = @nombre, nombre_busqueda = @nombre_busqueda, codigo_barras = @codigo_barras, plu = @plu,
        categoria_id = @categoria_id, unidad = @unidad, precio = @precio, costo = @costo, stock_minimo = @stock_minimo,
-       activo = @activo, actualizado_en = @fecha WHERE id = @id`,
-  ).run({ ...p, nombre_busqueda: normalizar(p.nombre), id });
+       activo = @activo, actualizado_en = @fecha, alicuota_iva = @alicuota_iva, iva_confirmado = @iva_confirmado WHERE id = @id`,
+  ).run({ alicuota_iva: 4, iva_confirmado: 0, ...p, nombre_busqueda: normalizar(p.nombre), id });
+
+/** Fija la alícuota de IVA de los productos de una categoría (o de los sin categoría) y los marca como confirmados. */
+export const confirmarIvaPorCategoria = (db, categoriaId, alicuota, fecha) =>
+  sql(
+    db,
+    `UPDATE productos SET alicuota_iva = @alicuota, iva_confirmado = 1, actualizado_en = @fecha
+     WHERE ${categoriaId == null ? 'categoria_id IS NULL' : 'categoria_id = @categoria_id'}`,
+  ).run({ alicuota, fecha, ...(categoriaId == null ? {} : { categoria_id: categoriaId }) }).changes;
+
+export const resumenIva = (db) =>
+  sql(
+    db,
+    `SELECT p.categoria_id, COALESCE(c.nombre, 'Sin categoría') AS categoria, COUNT(*) AS productos,
+       SUM(CASE WHEN p.iva_confirmado = 1 THEN 1 ELSE 0 END) AS confirmados,
+       MIN(p.alicuota_iva) AS alicuota_min, MAX(p.alicuota_iva) AS alicuota_max
+     FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id WHERE p.activo = 1
+     GROUP BY p.categoria_id ORDER BY categoria COLLATE NOCASE`,
+  ).all();
 
 export const actualizarPrecio = (db, id, precio, fecha) =>
   sql(db, 'UPDATE productos SET precio = ?, actualizado_en = ? WHERE id = ?').run(precio, fecha, id);

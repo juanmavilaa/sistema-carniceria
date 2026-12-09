@@ -26,6 +26,13 @@ const paquete = JSON.parse(readFileSync(join(raiz, 'package.json'), 'utf8'));
 const dist = join(raiz, 'dist');
 const destino = join(dist, 'SistemaCarniceria');
 const zip = join(dist, 'SistemaCarniceria.zip');
+// Sin la clave secreta el sistema empaquetado no podría validar ninguna licencia y no arrancaría.
+if (!existsSync(join(raiz, 'src', 'licencia', 'clave.js'))) {
+  console.error(
+    'Falta src/licencia/clave.js (la clave de la licencia, que no está en git). Copiala antes de empaquetar.',
+  );
+  process.exit(1);
+}
 rmSync(destino, { recursive: true, force: true });
 rmSync(zip, { force: true });
 mkdirSync(destino, { recursive: true });
@@ -78,8 +85,9 @@ writeFileSync(
     '',
     '1. Copiá esta carpeta completa a C:\\SistemaCarniceria',
     '2. Hacé doble clic en instalar.bat (no necesita internet).',
-    '3. Abrí el sistema con el acceso directo "Carnicería - Caja" del escritorio.',
-    '4. La primera vez aparece el asistente: nombre del comercio, PIN del dueño, etc.',
+    '3. Quien instala activa la licencia de esta PC (docs\\INSTALACION.md, paso 3.4).',
+    '4. Abrí el sistema con el acceso directo "Carnicería - Caja" del escritorio.',
+    '5. La primera vez aparece el asistente: nombre del comercio, PIN del dueño, etc.',
     '',
     'Para cerrar el sistema del todo: detener.bat',
     'Para que se abra solo al prender la PC: iniciar-con-windows.bat',

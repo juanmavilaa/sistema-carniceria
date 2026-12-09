@@ -26,6 +26,29 @@ export const ventasPorDia = (db, desde, hasta) =>
      FROM ventas WHERE estado = 'completada' AND fecha >= ? AND fecha < ? GROUP BY dia ORDER BY dia`,
   ).all(desde, hasta);
 
+/** Ventas agrupadas por hora del día (0 a 23), sumando todos los días del rango. */
+export const ventasPorHora = (db, desde, hasta) =>
+  sql(
+    db,
+    `SELECT CAST(substr(fecha, 12, 2) AS INTEGER) AS hora, COUNT(*) AS cantidad, SUM(total) AS total
+     FROM ventas WHERE estado = 'completada' AND fecha >= ? AND fecha < ? GROUP BY hora ORDER BY hora`,
+  ).all(desde, hasta);
+
+/** Lo vendido por categoría de producto: importe (antes de descuentos), gramos de lo vendido por kg y cantidad de ventas. */
+export const ventasPorCategoria = (db, desde, hasta) =>
+  sql(
+    db,
+    `SELECT COALESCE(c.nombre, CASE WHEN i.producto_id IS NULL THEN 'Importe manual' ELSE 'Sin categoría' END) AS nombre,
+       SUM(i.importe) AS importe,
+       COALESCE(SUM(CASE WHEN i.unidad = 'kg' THEN i.cantidad END), 0) AS gramos,
+       COUNT(DISTINCT i.venta_id) AS ventas
+     FROM venta_items i JOIN ventas v ON v.id = i.venta_id
+       LEFT JOIN productos pr ON pr.id = i.producto_id
+       LEFT JOIN categorias c ON c.id = pr.categoria_id
+     WHERE v.estado = 'completada' AND v.fecha >= ? AND v.fecha < ?
+     GROUP BY 1 ORDER BY 2 DESC`,
+  ).all(desde, hasta);
+
 export const ranking = (db, desde, hasta, limite) =>
   sql(
     db,

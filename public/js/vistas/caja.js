@@ -1,6 +1,6 @@
 // Pantalla de Caja: venta rápida con lector de códigos, cobro con pagos mixtos, ventas del día,
 // pendientes de facturar, apertura, movimientos y cierre con arqueo.
-import { api, get, post, ErrorApi } from '../api.js';
+import { api, get, post, tokenDuenio, ErrorApi } from '../api.js';
 import { estado, medioEfectivo, mediosActivos, recargarEstado } from '../estado.js';
 import {
   calcularTotales,
@@ -8,7 +8,7 @@ import {
   gramosDesdeImporte,
   porcentajeEfectivo,
 } from '/compartido/calculos.js';
-import { imprimirCierre, imprimirTicket, pdfTicket, htmlTicket } from '../ticket.js';
+import { imprimirCierre, imprimirNotaCredito, imprimirTicket, pdfTicket, htmlTicket } from '../ticket.js';
 import {
   $,
   $$,
@@ -25,6 +25,7 @@ import {
   formatearPorcentaje,
   hayModalAbierto,
   hora,
+  hoyLocal,
   html,
   icono,
   insigniaFiscal,
@@ -174,7 +175,6 @@ export async function montar(contenedor) {
                 <span class="punto-verde" aria-hidden="true"></span>
                 <span>Abierta desde las <strong>${hora(c.abierta_en)}</strong></span>
                 <span>Ventas: <strong>${resumen.totales.cantidad_ventas}</strong></span>
-                <span>Total: <strong>${pesos(resumen.totales.ventas)}</strong></span>
               </div>`
             : html`<span class="insignia insignia-aviso">Caja cerrada</span>`
         }
@@ -196,6 +196,7 @@ export async function montar(contenedor) {
         ${[
           ['vender', 'Vender', 'scan-barcode'],
           ['ventas', 'Ventas del día', 'list'],
+          ['anuladas', 'Ventas anuladas', 'ban'],
           ['pendientes', 'Pendientes de facturar', 'file-text'],
           ['historial', 'Cajas anteriores', 'history'],
         ].map(
@@ -211,14 +212,36 @@ export async function montar(contenedor) {
       </div>`;
   }
 
+  /** Advertencia si la caja abierta quedó de un día anterior (no se cerró). Solo avisa: no bloquea nada. */
+  function avisoCajaAnterior() {
+    const c = resumen?.caja;
+    if (!c || c.abierta_en.slice(0, 10) >= hoyLocal()) return '';
+    return html`<div class="aviso aviso-aviso" role="alert" id="aviso-caja-anterior">
+      ${icono('triangle-alert')}
+      <div>
+        <strong>La caja que está abierta es del ${fechaHora(c.abierta_en)}: no se cerró.</strong>
+        Si seguís vendiendo, las ventas de hoy se suman a la caja de ese día y el cierre mezcla los dos días.
+        Cerrala y abrí una caja nueva para empezar el día.
+      </div>
+      <button
+        class="btn btn-primario btn-chico"
+        id="btn-cerrar-caja-anterior"
+        style="margin-left: auto; flex: none"
+      >
+        ${icono('lock')} Cerrar esa caja
+      </button>
+    </div>`;
+  }
+
   async function render() {
     await cargarResumen();
     contenedor.classList.toggle('sin-scroll', pestania === 'vender' && Boolean(resumen));
     pintar(
       contenedor,
-      html`${encabezado()}
+      html`${encabezado()} ${avisoCajaAnterior()}
         <div id="contenido-caja" style="display:flex; flex-direction:column; flex:1; min-height:0"></div>`,
     );
+    $('#btn-cerrar-caja-anterior', contenedor)?.addEventListener('click', cerrarCaja);
     $$('[data-pestania]', contenedor).forEach((b) =>
       b.addEventListener('click', () => {
         pestania = b.dataset.pestania;
@@ -232,6 +255,7 @@ export async function montar(contenedor) {
       if (resumen) renderVender(cuerpo);
       else renderCajaCerrada(cuerpo);
     } else if (pestania === 'ventas') await renderVentas(cuerpo);
+    else if (pestania === 'anuladas') await renderAnuladas(cuerpo);
     else if (pestania === 'pendientes') await renderPendientes(cuerpo);
     else await renderHistorial(cuerpo);
   }
@@ -539,8 +563,6 @@ export async function montar(contenedor) {
           }
           agregarItem(item);
         }
-        if (r.stock_actual != null && r.stock_actual <= 0)
-          advertencias.push(`Atención: el stock de "${r.item.descripcion}" está en cero o negativo.`);
         renderTotal();
       } catch (e) {
         pitido();
@@ -604,8 +626,7 @@ export async function montar(contenedor) {
               <div>
                 <div class="item-nombre">${p.nombre}</div>
                 <div class="item-detalle">
-                  ${p.categoria ?? 'Sin categoría'} · Stock:
-                  ${cantidad(p.stock_actual, p.unidad)}${p.plu ? ` · PLU ${p.plu}` : ''}
+                  ${p.categoria ?? 'Sin categoría'}${p.plu ? ` · PLU ${p.plu}` : ''}
                 </div>
               </div>
               <span class="precio">${pesos(p.precio)}${p.unidad === 'kg' ? '/kg' : ''}</span>
@@ -817,7 +838,7 @@ export async function montar(contenedor) {
     return pedirDatos({
       titulo: existente ? 'Editar importe manual' : 'Producto con importe manual',
       iconoTitulo: 'calculator',
-      descripcion: 'Para algo que no está cargado como producto. No descuenta stock.',
+      descripcion: 'Para algo que no está cargado como producto.',
       campos: [
         {
           nombre: 'importe',
@@ -972,6 +993,7 @@ export async function montar(contenedor) {
     const pagos = [];
     let medioSel = efectivo.id;
     const facturable = estado.configuracion.facturacion.modo !== 'deshabilitado';
+    const soyRI = facturable && estado.configuracion.facturacion.condicion_fiscal === 'responsable_inscripto';
 
     const pagado = () => pagos.reduce((s, p) => s + p.monto, 0);
     const restante = () => Math.max(total - pagado(), 0);
@@ -1026,8 +1048,9 @@ export async function montar(contenedor) {
         </div>
         ${
           facturable
-            ? html`<details>
+            ? html`<details id="rec-detalle">
                 <summary>Datos del cliente para la factura (opcional)</summary>
+                ${soyRI ? html`<div class="fila-campos" style="margin-top: 10px"><button type="button" class="btn" id="btn-factura-a">${icono('file-text')} Factura A (cliente con CUIT)</button></div>` : ''}
                 <div class="fila-campos" style="margin-top: 10px">
                   <div class="campo">
                     <label for="rec-tipo">Documento</label
@@ -1054,13 +1077,14 @@ export async function montar(contenedor) {
                     </select>
                   </div>
                 </div>
+                ${soyRI ? html`<div class="fila-campos" style="margin-top: 10px"><button type="button" class="btn btn-chico" id="rec-buscar">${icono('search')} Buscar cliente guardado por CUIT</button><span class="ayuda-campo" id="rec-ayuda">Si es Responsable Inscripto o Monotributista con CUIT, sale Factura A; si no, Factura B.</span></div>` : ''}
               </details>`
             : ''
         }
         <p id="cobro-error" role="alert" style="color: var(--peligro); margin: 0; min-height: 1.4em"></p>
         <p class="ayuda-campo">
-          Enter: aplica el pago y cobra cuando se completa el total. Para pagos mixtos, elegí otro medio y
-          cargá el resto.
+          Enter: aplica el pago y cobra cuando se completa el total. Pago mixto: escribí cuánto paga en
+          Efectivo, apretá Enter y el resto se completa con Postnet (o al revés).
         </p>`,
       pie: html`<button class="btn" data-cerrar>Volver <kbd>Esc</kbd></button>
         <button class="btn" id="cobro-agregar">${icono('plus')} Agregar pago</button>
@@ -1069,6 +1093,36 @@ export async function montar(contenedor) {
         </button>`,
     });
     const d = m.dialogo;
+    // Factura A: el cliente se busca por CUIT; si ya se facturó antes, se completan sus datos solos.
+    if (soyRI) {
+      const detalle = $('#rec-detalle', d);
+      const ayudaRec = $('#rec-ayuda', d);
+      $('#btn-factura-a', d)?.addEventListener('click', () => {
+        detalle.open = true;
+        $('#rec-tipo', d).value = 'CUIT';
+        if (!['responsable_inscripto', 'monotributo'].includes($('#rec-cond', d).value))
+          $('#rec-cond', d).value = 'responsable_inscripto';
+        $('#rec-nro', d).focus();
+      });
+      $('#rec-buscar', d)?.addEventListener('click', async () => {
+        const cuitBuscado = $('#rec-nro', d).value.replace(/\D/g, '');
+        if (cuitBuscado.length < 4) return (ayudaRec.textContent = 'Escribí el CUIT (o parte) para buscar.');
+        try {
+          const lista = await get(`/clientes?q=${cuitBuscado}`);
+          const c = lista.find((x) => x.cuit === cuitBuscado) ?? (lista.length === 1 ? lista[0] : null);
+          if (!c)
+            return (ayudaRec.textContent =
+              'No está guardado: completá la razón social y la condición; se guarda al facturar.');
+          $('#rec-tipo', d).value = 'CUIT';
+          $('#rec-nro', d).value = c.cuit;
+          $('#rec-nombre', d).value = c.razon_social;
+          $('#rec-cond', d).value = c.condicion_iva;
+          ayudaRec.textContent = `Cliente: ${c.razon_social}.`;
+        } catch (e) {
+          mostrarError(e);
+        }
+      });
+    }
     const entrada = $('#cobro-monto', d);
     const medioDe = (id) => medios.find((x) => x.id === id);
 
@@ -1140,7 +1194,9 @@ export async function montar(contenedor) {
       }
       pagos.push({ medio_pago_id: medioSel, monto: v });
       $('#cobro-error', d).textContent = '';
-      medioSel = efectivo.id;
+      // Pago mixto: después de un pago parcial se pasa solo al otro medio para cargar lo que falta.
+      const otro = medios.find((x) => x.id !== medio.id);
+      medioSel = restante() > 0 && otro ? otro.id : efectivo.id;
       entrada.value = restante() ? pesosEditable(restante()) : '';
       actualizar();
       return true;
@@ -1215,16 +1271,20 @@ export async function montar(contenedor) {
 
     const resultado = await m.resultado;
     if (resultado) {
-      ultimaVenta = resultado;
+      // El ticket se imprime recién cuando la venta ya pasó por la facturación: se vuelve a leer del servidor
+      // para tomar el comprobante autorizado (CAE y QR). Las ventas en efectivo salen como ticket común.
+      const venta = await get(`/ventas/${resultado.venta.id}`).catch(() => resultado.venta);
+      ultimaVenta = { ...resultado, venta };
       advertencias = resultado.advertencias ?? [];
       vaciarCarrito();
+      const factura = venta.comprobantes?.find((c) => c.clase === 'factura' && c.estado === 'autorizado');
       exito(
-        `Venta N° ${resultado.venta.id} cobrada${resultado.vuelto ? ` · Vuelto ${pesos(resultado.vuelto)}` : ''}.`,
+        `Venta N° ${venta.id} cobrada${factura ? ` y facturada (Factura ${factura.letra} N° ${String(factura.punto_venta).padStart(4, '0')}-${String(factura.numero).padStart(8, '0')})` : ''}${resultado.vuelto ? ` · Vuelto ${pesos(resultado.vuelto)}` : ''}.`,
         {
-          acciones: [{ texto: 'Imprimir ticket', accion: () => imprimirTicket(resultado.venta) }],
+          acciones: [{ texto: 'Imprimir ticket', accion: () => imprimirTicket(venta) }],
         },
       );
-      if (estado.configuracion.ticket.imprimir_automatico) imprimirTicket(resultado.venta);
+      if (estado.configuracion.ticket.imprimir_automatico) imprimirTicket(venta);
       await render();
     }
     enfocarEscaner();
@@ -1491,6 +1551,20 @@ export async function montar(contenedor) {
                 <td class="num" id="total-contado">—</td>
                 <td class="num" id="total-dif">—</td>
               </tr>
+              <tr>
+                <td>Fondo inicial (con el que se abrió la caja)</td>
+                <td class="num">- ${pesos(r.caja.fondo_inicial)}</td>
+                <td class="num">- ${pesos(r.caja.fondo_inicial)}</td>
+                <td></td>
+              </tr>
+              <tr>
+                <td><strong>Total sin el fondo inicial</strong></td>
+                <td class="num">
+                  <strong>${pesos(r.totales.esperado_total - r.caja.fondo_inicial)}</strong>
+                </td>
+                <td class="num"><strong id="total-contado-neto">—</strong></td>
+                <td class="num" id="total-dif-neto">—</td>
+              </tr>
             </tfoot>
           </table>
         </div>
@@ -1515,6 +1589,9 @@ export async function montar(contenedor) {
       });
       $('#total-contado', d).textContent = pesos(tc);
       $('#total-dif', d).textContent = pesos(td);
+      // Lo vendido y cobrado en el día: el total menos la plata con la que se abrió la caja (la diferencia no cambia).
+      $('#total-contado-neto', d).textContent = pesos(tc - r.caja.fondo_inicial);
+      $('#total-dif-neto', d).textContent = pesos(td);
     };
     $$('[data-contado]', d).forEach((i) => i.addEventListener('input', actualizar));
     actualizar();
@@ -1636,7 +1713,6 @@ export async function montar(contenedor) {
       );
       return;
     }
-    const total = ventas.filter((v) => v.estado === 'completada').reduce((s, v) => s + v.total, 0);
     pintar(
       cuerpo,
       html`<div class="tabla-envoltura">
@@ -1672,13 +1748,6 @@ export async function montar(contenedor) {
                 </tr>`,
             )}
           </tbody>
-          <tfoot>
-            <tr>
-              <td colspan="4">Total cobrado hoy</td>
-              <td class="num">${pesos(total)}</td>
-              <td colspan="3"></td>
-            </tr>
-          </tfoot>
         </table>
       </div>`,
     );
@@ -1691,6 +1760,12 @@ export async function montar(contenedor) {
     const v = await get(`/ventas/${id}`).catch(mostrarError);
     if (!v) return;
     const puedeFacturar = v.estado === 'completada' && v.estado_fiscal !== 'facturada';
+    const facturaAB = v.comprobantes?.find(
+      (c) => c.clase === 'factura' && c.estado === 'autorizado' && c.letra !== 'C',
+    );
+    const notas = (v.comprobantes ?? []).filter(
+      (c) => c.clase === 'nota_credito' && c.estado === 'autorizado' && c.letra !== 'C',
+    );
     const m = abrirModal({
       titulo: `Venta N° ${v.id}`,
       iconoTitulo: 'receipt',
@@ -1704,6 +1779,17 @@ export async function montar(contenedor) {
             >${v.estado === 'anulada' ? html`<span class="insignia insignia-peligro">Anulada</span>` : html`<span class="insignia insignia-exito">Cobrada</span>`}
           </div>
           <div class="total-linea"><span>Factura</span>${insigniaFiscal(v.estado_fiscal)}</div>
+          ${
+            v.cambios_pago?.length
+              ? html`<div class="aviso aviso-aviso">
+                  ${icono('arrow-left-right')}
+                  <div>
+                    <strong>Método de pago modificado.</strong>
+                    ${v.cambios_pago.map((c) => html`<div>${c.medio_anterior} → ${c.medio_nuevo} (${pesos(c.monto)}) · ${fechaHora(c.fecha)}</div>`)}
+                  </div>
+                </div>`
+              : ''
+          }
           ${
             v.fiscal_error
               ? html`<div class="aviso aviso-peligro">
@@ -1725,15 +1811,34 @@ export async function montar(contenedor) {
       pie: html`<button class="btn" id="v-imprimir">${icono('printer')} Imprimir</button>
         <button class="btn" id="v-pdf">${icono('file-down')} PDF</button>
         ${puedeFacturar ? html`<button class="btn" id="v-facturar">${icono('file-text')} Facturar</button>` : ''}
+        ${facturaAB && estado.configuracion.facturacion.condicion_fiscal === 'responsable_inscripto' ? html`<button class="btn" id="v-nc-parcial">${icono('file-text')} Nota de crédito parcial</button>` : ''}
+        ${notas.map((n) => html`<button class="btn" data-nc-imprimir="${n.id}">${icono('printer')} NC ${String(n.punto_venta).padStart(5, '0')}-${String(n.numero).padStart(8, '0')}</button>`)}
+        ${v.estado === 'completada' ? html`<button class="btn" id="v-cambiar-pago">${icono('arrow-left-right')} Cambiar método de pago</button>` : ''}
         ${v.estado === 'completada' ? html`<button class="btn btn-peligro" id="v-anular">${icono('ban')} Anular</button>` : ''}
         <button class="btn btn-primario" data-cerrar>Cerrar</button>`,
     });
     const d = m.dialogo;
     $('#v-imprimir', d).addEventListener('click', () => imprimirTicket(v));
     $('#v-pdf', d).addEventListener('click', () => pdfTicket(v).catch(mostrarError));
+    $('#v-nc-parcial', d)?.addEventListener('click', async () => {
+      m.cerrar();
+      await notaCreditoParcial(v);
+    });
+    $$('[data-nc-imprimir]', d).forEach((b) =>
+      b.addEventListener('click', () =>
+        imprimirNotaCredito(
+          v,
+          notas.find((n) => n.id === Number(b.dataset.ncImprimir)),
+        ),
+      ),
+    );
     $('#v-facturar', d)?.addEventListener('click', async () => {
       m.cerrar();
       await facturar(v);
+    });
+    $('#v-cambiar-pago', d)?.addEventListener('click', async () => {
+      m.cerrar();
+      await cambiarMetodoPago(v);
     });
     $('#v-anular', d)?.addEventListener('click', async () => {
       m.cerrar();
@@ -1741,18 +1846,156 @@ export async function montar(contenedor) {
     });
   }
 
+  /** Cambia el método de un pago de la venta (efectivo ↔ postnet). Cualquier usuario, con confirmación. */
+  async function cambiarMetodoPago(v) {
+    const medios = mediosActivos();
+    let pago = v.pagos[0];
+    if (v.pagos.length > 1) {
+      const eleccion = await pedirDatos({
+        titulo: `Venta N° ${v.id}: ¿qué pago cambiás?`,
+        iconoTitulo: 'arrow-left-right',
+        campos: [
+          {
+            nombre: 'pago',
+            etiqueta: 'Pago',
+            tipo: 'select',
+            valor: v.pagos[0].id,
+            opciones: v.pagos.map((p) => ({ valor: p.id, texto: `${p.medio} · ${pesos(p.monto)}` })),
+          },
+        ],
+        textoAceptar: 'Seguir',
+      });
+      if (!eleccion) return;
+      pago = v.pagos.find((p) => p.id === Number(eleccion.pago));
+    }
+    const otros = medios.filter((x) => x.id !== pago.medio_pago_id);
+    if (!otros.length) return error('No hay otro método de pago disponible.');
+    let nuevo = otros[0];
+    if (otros.length > 1) {
+      const e = await pedirDatos({
+        titulo: `Venta N° ${v.id}: nuevo método de pago`,
+        iconoTitulo: 'arrow-left-right',
+        campos: [
+          {
+            nombre: 'medio',
+            etiqueta: `Pasar ${pago.medio} (${pesos(pago.monto)}) a`,
+            tipo: 'select',
+            valor: otros[0].id,
+            opciones: otros.map((x) => ({ valor: x.id, texto: x.nombre })),
+          },
+        ],
+        textoAceptar: 'Seguir',
+      });
+      if (!e) return;
+      nuevo = otros.find((x) => x.id === Number(e.medio));
+    }
+    const facturaAviso = nuevo.es_efectivo
+      ? ''
+      : ' Como pasa a un método que se factura, la venta se va a facturar.';
+    const ok = await confirmar(
+      `Se cambia ${pesos(pago.monto)} de ${pago.medio} a ${nuevo.nombre} en la venta N° ${v.id}. Los totales de la caja se corrigen solos y el cambio queda registrado.${facturaAviso}`,
+      { titulo: 'Cambiar método de pago', textoSi: 'Cambiar' },
+    );
+    if (!ok) return;
+    try {
+      const r = await post(`/ventas/${v.id}/cambiar-pago`, {
+        medio_pago_id: nuevo.id,
+        venta_pago_id: pago.id,
+      });
+      exito(`Venta N° ${v.id}: ${pago.medio} → ${nuevo.nombre}.`);
+      for (const a of r.advertencias ?? []) aviso(a, { tipo: 'aviso' });
+      if (!nuevo.es_efectivo && estado.configuracion.ticket.imprimir_automatico) {
+        const f = r.venta.comprobantes?.find((c) => c.clase === 'factura' && c.estado === 'autorizado');
+        if (f) imprimirTicket(r.venta);
+      }
+      await render();
+    } catch (e) {
+      mostrarError(e);
+    }
+  }
+
+  // Nota de crédito parcial (Responsable Inscripto): se eligen los ítems de la factura que se acreditan.
+  async function notaCreditoParcial(v) {
+    let datos;
+    try {
+      datos = await get(`/ventas/${v.id}/acreditables`);
+    } catch (e) {
+      return mostrarError(e);
+    }
+    if (!datos.items.some((it) => !it.acreditado))
+      return error('Todos los ítems de esta factura ya tienen nota de crédito.');
+    const m = abrirModal({
+      titulo: `Nota de crédito parcial · venta N° ${v.id}`,
+      iconoTitulo: 'file-text',
+      contenido: html`<p class="descripcion">
+          Marcá los ítems que se devuelven o se corrigen. Se emite una nota de crédito por ellos, asociada a
+          la factura. Necesita el PIN del dueño.
+        </p>
+        <div class="formulario">
+          ${datos.items.map(
+            (it) =>
+              html`<label class="casilla"
+                ><input type="checkbox" data-it="${it.idx}" ${it.acreditado ? crudo('disabled') : ''} />
+                ${it.descripcion} · ${pesos(it.importe)}
+                ${it.acreditado ? html`<span class="insignia">Ya acreditado</span>` : ''}</label
+              >`,
+          )}
+        </div>
+        <p id="nc-error" role="alert" style="color: var(--peligro); margin: 0; min-height: 1.4em"></p>`,
+      pie: html`<button class="btn" data-cerrar>Cancelar</button
+        ><button class="btn btn-primario" data-aceptar>${icono('check')} Emitir nota de crédito</button>`,
+    });
+    const d = m.dialogo;
+    $('[data-aceptar]', d).addEventListener('click', async () => {
+      const items = $$('[data-it]', d)
+        .filter((c) => c.checked)
+        .map((c) => Number(c.dataset.it));
+      if (!items.length) return ($('#nc-error', d).textContent = 'Marcá al menos un ítem.');
+      try {
+        await post(`/ventas/${v.id}/nota-credito`, { items });
+        m.cerrar(true);
+      } catch (e) {
+        $('#nc-error', d).textContent = e.message;
+      }
+    });
+    if (await m.resultado) {
+      exito('Nota de crédito emitida.');
+      await render();
+    }
+  }
+
   async function anular(v) {
+    // Si el dueño ya generó un código de barras de anulación, hay que escanearlo (no alcanza el PIN).
+    const { codigo_activo: pideCodigo } = await get('/anulacion/estado').catch(() => ({
+      codigo_activo: false,
+    }));
+    const campos = [{ nombre: 'motivo', etiqueta: 'Motivo de la anulación', valor: '' }];
+    if (pideCodigo)
+      campos.unshift({
+        nombre: 'codigo',
+        etiqueta: 'Escaneá el código de barras de anulación',
+        valor: '',
+        ayuda: 'Pasá el lector por el código (o por la foto en el celular). Después escribí el motivo.',
+      });
     const d = await pedirDatos({
       titulo: `Anular venta N° ${v.id}`,
       iconoTitulo: 'ban',
-      descripcion: `Se devuelve ${pesos(v.total)} en la caja abierta y se repone el stock. Necesita el PIN del dueño.`,
-      campos: [{ nombre: 'motivo', etiqueta: 'Motivo de la anulación', valor: '' }],
+      descripcion: pideCodigo
+        ? `Se devuelve ${pesos(v.total)} en la caja abierta. Hay que escanear el código de anulación.`
+        : `Se devuelve ${pesos(v.total)} en la caja abierta. Necesita el PIN del dueño.`,
+      campos,
       textoAceptar: 'Anular venta',
-      validar: (x) => (!x.motivo.trim() ? 'Escribí el motivo.' : null),
+      // El lector termina con Enter: si ya escaneó pero falta el motivo, no se cierra la ventana.
+      validar: (x) =>
+        pideCodigo && !x.codigo.trim()
+          ? 'Escaneá el código de anulación.'
+          : !x.motivo.trim()
+            ? 'Escribí el motivo.'
+            : null,
     });
     if (!d) return;
     try {
-      await post(`/ventas/${v.id}/anular`, { motivo: d.motivo.trim() });
+      await post(`/ventas/${v.id}/anular`, { motivo: d.motivo.trim(), codigo: d.codigo?.trim() || null });
       exito(`Venta N° ${v.id} anulada.`);
       await render();
     } catch (e) {
@@ -1806,14 +2049,158 @@ export async function montar(contenedor) {
               condicion_iva: d.condicion_iva,
             };
       const r = await post(`/ventas/${v.id}/facturar`, { receptor });
-      if (r.ok) exito('Venta facturada.');
-      else error(r.error);
+      if (r.ok) {
+        exito('Venta facturada.');
+        // Se imprime el ticket ya con los datos de la factura.
+        if (estado.configuracion.ticket.imprimir_automatico) imprimirTicket(r.venta);
+      } else error(r.error);
       await render();
     } catch (e) {
       if (e instanceof ErrorApi && e.codigo === 'FACTURACION_NO_CONFIGURADA')
         aviso(`${e.message} Se configura en Configuración › Facturación.`, { tipo: 'aviso' });
       else mostrarError(e);
     }
+  }
+
+  // ---------------------------------------------------------------- Ventas anuladas
+
+  const filtroAnuladas = { modo: 'dia', fecha: hoyLocal(), mes: hoyLocal().slice(0, 7) };
+
+  function rangoAnuladas() {
+    if (filtroAnuladas.modo === 'dia') return { desde: filtroAnuladas.fecha, hasta: filtroAnuladas.fecha };
+    const [a, m] = filtroAnuladas.mes.split('-').map(Number);
+    const ultimo = new Date(a, m, 0).getDate();
+    return {
+      desde: `${filtroAnuladas.mes}-01`,
+      hasta: `${filtroAnuladas.mes}-${String(ultimo).padStart(2, '0')}`,
+    };
+  }
+
+  async function renderAnuladas(cuerpo) {
+    const r = rangoAnuladas();
+    const datos = await get(`/ventas-anuladas?desde=${r.desde}&hasta=${r.hasta}`);
+    pintar(
+      cuerpo,
+      html`<div class="barra-herramientas">
+          <div class="campo">
+            <label for="an-modo">Ver por</label>
+            <select id="an-modo" class="entrada">
+              <option value="dia" ${filtroAnuladas.modo === 'dia' ? crudo('selected') : ''}>Día</option>
+              <option value="mes" ${filtroAnuladas.modo === 'mes' ? crudo('selected') : ''}>Mes</option>
+            </select>
+          </div>
+          <div class="campo">
+            ${
+              filtroAnuladas.modo === 'dia'
+                ? html`<label for="an-fecha">Fecha</label
+                    ><input id="an-fecha" type="date" class="entrada" value="${filtroAnuladas.fecha}" />`
+                : html`<label for="an-mes">Mes</label
+                    ><input id="an-mes" type="month" class="entrada" value="${filtroAnuladas.mes}" />`
+            }
+          </div>
+          <div class="kpi" style="margin-left: auto">
+            <div class="kpi-etiqueta">Anuladas en el período</div>
+            <div class="kpi-valor">
+              ${datos.totales.cantidad}${tokenDuenio() ? html` · ${pesos(datos.totales.total)}` : ''}
+            </div>
+          </div>
+        </div>
+        ${
+          datos.ventas.length
+            ? html`<div class="tabla-envoltura">
+                <table class="tabla">
+                  <thead>
+                    <tr>
+                      <th>N°</th>
+                      <th>Venta</th>
+                      <th>Anulada</th>
+                      <th>Ítems</th>
+                      <th>Medio de pago</th>
+                      <th class="num">Monto</th>
+                      <th>Caja</th>
+                      <th>Motivo</th>
+                      <th class="acciones-fila"><span class="oculto-visual">Acciones</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${datos.ventas.map(
+                      (v) =>
+                        html`<tr>
+                          <td>${v.id}</td>
+                          <td>${fechaHora(v.fecha)}</td>
+                          <td>${fechaHora(v.anulada_en)}</td>
+                          <td>${v.items ?? ''}</td>
+                          <td>${v.medios ?? ''}</td>
+                          <td class="num"><strong>${pesos(v.total)}</strong></td>
+                          <td>N° ${v.anulada_caja_id ?? v.caja_id}</td>
+                          <td>${v.anulacion_motivo ?? ''}</td>
+                          <td class="acciones-fila">
+                            <button class="btn btn-chico" data-ver="${v.id}">${icono('eye')} Ver</button>
+                          </td>
+                        </tr>`,
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colspan="5">Total anulado (${datos.totales.cantidad})</td>
+                      <td class="num">${tokenDuenio() ? pesos(datos.totales.total) : ''}</td>
+                      <td colspan="3"></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>`
+            : estadoVacio({
+                icono: 'ban',
+                titulo: 'No hay ventas anuladas en este período',
+                texto: 'Las ventas que se anulan quedan guardadas acá con todos sus datos.',
+              })
+        }
+        <h3 class="ayuda-subtitulo" style="margin-top: 24px">
+          ${icono('triangle-alert')} Intentos fallidos de anulación
+        </h3>
+        ${
+          datos.intentos_fallidos.length
+            ? html`<div class="tabla-envoltura">
+                <table class="tabla">
+                  <thead>
+                    <tr>
+                      <th>Fecha y hora</th>
+                      <th>Venta</th>
+                      <th>Terminal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${datos.intentos_fallidos.map(
+                      (i) =>
+                        html`<tr>
+                          <td>${fechaHora(i.fecha)}</td>
+                          <td>N° ${i.venta_id ?? '—'}</td>
+                          <td>
+                            ${i.detalle?.terminal ?? '—'}${i.detalle?.vacio ? ' (sin código)' : ' (código inválido)'}
+                          </td>
+                        </tr>`,
+                    )}
+                  </tbody>
+                </table>
+              </div>`
+            : html`<p class="descripcion">No hubo intentos fallidos en este período.</p>`
+        }`,
+    );
+    $('#an-modo', cuerpo).addEventListener('change', (e) => {
+      filtroAnuladas.modo = e.target.value;
+      render();
+    });
+    $('#an-fecha', cuerpo)?.addEventListener('change', (e) => {
+      if (e.target.value) filtroAnuladas.fecha = e.target.value;
+      render();
+    });
+    $('#an-mes', cuerpo)?.addEventListener('change', (e) => {
+      if (e.target.value) filtroAnuladas.mes = e.target.value;
+      render();
+    });
+    $$('[data-ver]', cuerpo).forEach((b) =>
+      b.addEventListener('click', () => verVenta(Number(b.dataset.ver))),
+    );
   }
 
   // ---------------------------------------------------------------- Pendientes de facturar
@@ -1900,6 +2287,8 @@ export async function montar(contenedor) {
         try {
           const r = await post(`/ventas/${b.dataset.reintentar}/facturar`, {});
           (r.ok ? exito : error)(r.ok ? 'Venta facturada.' : r.error);
+          // Al lograr la factura se imprime el ticket con sus datos.
+          if (r.ok && estado.configuracion.ticket.imprimir_automatico) imprimirTicket(r.venta);
           await render();
         } catch (e) {
           mostrarError(e);
@@ -1911,7 +2300,24 @@ export async function montar(contenedor) {
   // ---------------------------------------------------------------- Cajas anteriores
 
   async function renderHistorial(cuerpo) {
-    const lista = await get('/caja/historial');
+    // Cajas anteriores: protegido con el PIN del dueño (el de Configuración). Si se cancela, queda el candado.
+    let lista;
+    try {
+      lista = await get('/caja/historial');
+    } catch (e) {
+      if (!e.cancelado && e.codigo !== 'PIN_REQUERIDO') throw e;
+      pintar(
+        cuerpo,
+        estadoVacio({
+          icono: 'lock',
+          titulo: 'Cajas anteriores protegidas',
+          texto: 'Para ver las cajas de otros días hace falta el PIN del dueño (el mismo de Configuración).',
+          accion: 'Ingresar PIN',
+        }),
+      );
+      $('[data-accion-vacio]', cuerpo).addEventListener('click', () => renderHistorial(cuerpo));
+      return;
+    }
     if (!lista.length) {
       pintar(
         cuerpo,

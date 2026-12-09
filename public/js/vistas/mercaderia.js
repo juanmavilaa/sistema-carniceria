@@ -1,826 +1,307 @@
-// Mercadería: ingreso directo, ingreso por desposte (media res, cerdo, pollo…) y plantillas de desposte.
-import { get, post, put } from '../api.js';
+// Mercadería: lo que le traen los proveedores (media res, cajón de pollos…) y a qué precio, para calcular la ganancia.
+import { del, get, post, tokenDuenio } from '../api.js';
 import { estado } from '../estado.js';
+import { exportarExcel } from '../exportar.js';
 import {
   $,
   $$,
   abrirModal,
   botonAyuda,
-  cantidad,
+  confirmar,
   crudo,
-  error,
   estadoVacio,
   exito,
-  fechaHora,
-  formatearKg,
-  formatearPorcentaje,
+  fecha,
   html,
   icono,
-  kgEditable,
   mostrarError,
-  parsearKg,
   parsearPesos,
-  parsearPorcentaje,
   pesos,
   pintar,
+  sumarDiasLocal,
 } from '../ui.js';
 
-export async function montar(contenedor) {
-  let pestania = 'directo';
-  let productos = [];
+export async function montar(contenedor, { navegar } = {}) {
+  let filtros = { desde: sumarDiasLocal(estado.hoy, -30), hasta: estado.hoy, proveedor_id: '' };
+  let compras = [];
   let proveedores = [];
-  let plantillas = [];
-  let filasDirecto = [{ producto: '', cantidad: '', costo: '' }];
-  let desposte = null;
+  let balance = null;
 
   async function cargar() {
-    [productos, proveedores, plantillas] = await Promise.all([
-      get('/productos?activo=true'),
+    const q = new URLSearchParams({ desde: filtros.desde, hasta: filtros.hasta });
+    if (filtros.proveedor_id) q.set('proveedor_id', filtros.proveedor_id);
+    const rango = new URLSearchParams({ desde: filtros.desde, hasta: filtros.hasta });
+    [compras, proveedores, balance] = await Promise.all([
+      get(`/compras?${q}`),
       get('/proveedores'),
-      get('/plantillas'),
+      // La ganancia solo se calcula y se muestra con el PIN del dueño: si no está ingresado, no se pide el balance.
+      tokenDuenio() ? get(`/balance/rango?${rango}`).catch(() => null) : null,
     ]);
   }
 
-  const productoPorNombre = (nombre) =>
-    productos.find((p) => p.nombre.toLowerCase() === String(nombre).trim().toLowerCase());
-  const opcionesProveedor = (sel = '') =>
-    html`<option value="">Sin proveedor</option>
-      ${proveedores.filter((p) => p.activo).map((p) => html`<option value="${p.id}" ${String(p.id) === String(sel) ? crudo('selected') : ''}>${p.razon_social}</option>`)}`;
+  async function verGanancia() {
+    try {
+      const rango = new URLSearchParams({ desde: filtros.desde, hasta: filtros.hasta });
+      balance = await get(`/balance/rango?${rango}`);
+      render();
+    } catch (e) {
+      if (!e.cancelado) mostrarError(e);
+    }
+  }
 
   function render() {
+    const total = compras.reduce((s, c) => s + c.total, 0);
+    const t = balance?.totales ?? { ventas: 0, gastos: 0, compras: 0, resultado_neto: 0 };
+    // Si se filtra por proveedor, el cálculo de ganancia sigue siendo el de todo el negocio.
+    const ganancia = t.ventas - t.compras - t.gastos;
+    const margen = t.ventas > 0 ? Math.round((ganancia * 1000) / t.ventas) / 10 : null;
+    const porProveedor = Object.entries(
+      compras.reduce((acc, c) => ({ ...acc, [c.proveedor]: (acc[c.proveedor] ?? 0) + c.total }), {}),
+    ).sort((a, b) => b[1] - a[1]);
     pintar(
       contenedor,
       html`<div class="encabezado">
           <h1>${icono('truck')} Mercadería</h1>
           <div class="acciones">
-            ${botonAyuda('Cuando llega mercadería, cargala acá para que suba el stock. "Ingreso directo" es para productos sueltos (cajas de pollo, carbón, etc.). "Desposte" es para una pieza entera (media res, cerdo): cargás el peso total, el sistema reparte los kilos entre los cortes según la plantilla y vos podés corregirlos antes de confirmar.')}
+            <button class="btn btn-primario" id="nueva">${icono('plus')} Registrar mercadería</button>
+            <button class="btn" id="exportar">${icono('file-spreadsheet')} Exportar</button>
+            ${botonAyuda('Anotá lo que te trae cada proveedor (media res, cajón de pollos, etc.) y cuánto te cuesta. Con eso el sistema calcula la ganancia: lo que vendiste menos lo que compraste de mercadería y los gastos. La merma y el despiece los llevás vos: acá solo va lo que pagás.')}
           </div>
         </div>
-        <datalist id="lista-productos">
-          ${productos.map((p) => html`<option value="${p.nombre}"></option>`)}
-        </datalist>
-        <div class="pestanias" role="tablist">
-          ${[
-            ['directo', 'Ingreso directo', 'package'],
-            ['desposte', 'Desposte', 'scissors'],
-            ['plantillas', 'Plantillas de desposte', 'layers'],
-            ['historial', 'Historial', 'history'],
-          ].map(
-            ([id, t, ic]) =>
-              html`<button role="tab" data-p="${id}" aria-selected="${pestania === id ? 'true' : 'false'}">
-                ${icono(ic)} ${t}
-              </button>`,
-          )}
-        </div>
-        <div id="m-cuerpo"></div>`,
-    );
-    $$('[data-p]', contenedor).forEach((b) =>
-      b.addEventListener('click', () => {
-        pestania = b.dataset.p;
-        render();
-      }),
-    );
-    const cuerpo = $('#m-cuerpo', contenedor);
-    if (pestania === 'directo') renderDirecto(cuerpo);
-    else if (pestania === 'desposte') renderDesposte(cuerpo);
-    else if (pestania === 'plantillas') renderPlantillas(cuerpo);
-    else renderHistorial(cuerpo);
-  }
-
-  // ------------------------------------------------------------------ Ingreso directo
-
-  function renderDirecto(cuerpo) {
-    pintar(
-      cuerpo,
-      html`<div class="tarjeta">
-        <form class="formulario" id="f-directo" novalidate>
-          <div class="fila-campos">
+        ${
+          !balance
+            ? html`<div class="tarjeta" style="margin-bottom: 16px">
+                <p class="descripcion">
+                  ${icono('lock')} Las ventas, los gastos y la ganancia están protegidos con el PIN del dueño.
+                </p>
+                <button class="btn" id="ver-ganancia">${icono('lock-open')} Ver ganancia (PIN)</button>
+              </div>`
+            : html`<div class="grilla grilla-4" style="margin-bottom: 16px">
+                  <div class="kpi">
+                    <div class="kpi-etiqueta">${icono('shopping-cart')} Ingresos por ventas</div>
+                    <div class="kpi-valor">${pesos(t.ventas)}</div>
+                  </div>
+                  <div class="kpi">
+                    <div class="kpi-etiqueta">${icono('truck')} Mercadería comprada</div>
+                    <div class="kpi-valor">${pesos(t.compras)}</div>
+                  </div>
+                  <div class="kpi">
+                    <div class="kpi-etiqueta">${icono('receipt')} Gastos generales</div>
+                    <div class="kpi-valor">${pesos(t.gastos)}</div>
+                  </div>
+                  <div class="kpi">
+                    <div class="kpi-etiqueta">${icono('piggy-bank')} Ganancia estimada</div>
+                    <div class="kpi-valor ${ganancia < 0 ? 'baja' : 'sube'}">${pesos(ganancia)}</div>
+                    ${margen != null ? html`<div class="kpi-pie">${String(margen).replace('.', ',')}% de lo vendido</div>` : ''}
+                  </div>
+                </div>
+                <p class="descripcion" style="margin-top: -4px">
+                  Ganancia = ventas − mercadería comprada − gastos generales, del período elegido abajo. Los
+                  sueldos y demás gastos se cargan en <a href="#/gastos">Gastos</a>.
+                </p>`
+        }
+        <div class="tarjeta">
+          <div class="barra-herramientas">
             <div class="campo">
-              <label for="d-proveedor">Proveedor</label
-              ><select id="d-proveedor" class="entrada">
-                ${opcionesProveedor()}
+              <label for="m-desde">Desde</label
+              ><input id="m-desde" type="date" class="entrada" value="${filtros.desde}" />
+            </div>
+            <div class="campo">
+              <label for="m-hasta">Hasta</label
+              ><input id="m-hasta" type="date" class="entrada" value="${filtros.hasta}" />
+            </div>
+            <div class="campo">
+              <label for="m-fprov">Proveedor</label
+              ><select id="m-fprov" class="entrada">
+                <option value="">Todos</option>
+                ${proveedores.map((p) => html`<option value="${p.id}" ${String(p.id) === String(filtros.proveedor_id) ? crudo('selected') : ''}>${p.razon_social}</option>`)}
               </select>
             </div>
-            <div class="campo">
-              <label for="d-fecha">Fecha</label
-              ><input id="d-fecha" type="date" class="entrada" value="${estado.hoy}" max="${estado.hoy}" />
+            <div class="kpi" style="margin-left: auto">
+              <div class="kpi-etiqueta">Comprado en la lista</div>
+              <div class="kpi-valor">${pesos(total)}</div>
             </div>
           </div>
-          <div class="tabla-envoltura">
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Producto</th>
-                  <th class="num" style="width: 170px">Cantidad (kg o u.)</th>
-                  <th class="num" style="width: 190px">Costo por kg / unidad</th>
-                  <th class="num">Subtotal</th>
-                  <th><span class="oculto-visual">Quitar</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${filasDirecto.map(
-                  (f, i) =>
-                    html`<tr>
-                      <td>
-                        <label class="oculto-visual" for="d-prod-${i}">Producto ${i + 1}</label
-                        ><input
-                          id="d-prod-${i}"
-                          class="entrada"
-                          list="lista-productos"
-                          data-campo="producto"
-                          data-i="${i}"
-                          value="${f.producto}"
-                          placeholder="Escribí y elegí…"
-                        />
-                      </td>
-                      <td>
-                        <label class="oculto-visual" for="d-cant-${i}">Cantidad ${i + 1}</label
-                        ><input
-                          id="d-cant-${i}"
-                          class="entrada entrada-numero"
-                          inputmode="decimal"
-                          data-campo="cantidad"
-                          data-i="${i}"
-                          value="${f.cantidad}"
-                        />
-                      </td>
-                      <td>
-                        <label class="oculto-visual" for="d-costo-${i}">Costo ${i + 1}</label
-                        ><input
-                          id="d-costo-${i}"
-                          class="entrada entrada-numero"
-                          inputmode="decimal"
-                          data-campo="costo"
-                          data-i="${i}"
-                          value="${f.costo}"
-                          placeholder="Opcional"
-                        />
-                      </td>
-                      <td class="num" data-sub="${i}">—</td>
-                      <td>
-                        <button
-                          type="button"
-                          class="btn btn-fantasma btn-icono btn-chico"
-                          data-quitar="${i}"
-                          aria-label="Quitar fila ${i + 1}"
-                        >
-                          ${icono('x')}
-                        </button>
-                      </td>
-                    </tr>`,
-                )}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="3">Total</td>
-                  <td class="num" id="d-total">—</td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          <div>
-            <button type="button" class="btn" id="d-agregar">${icono('plus')} Agregar otro producto</button>
-          </div>
-          <fieldset class="tarjeta" style="margin: 0">
-            <legend class="oculto-visual">Compra</legend>
-            <label class="casilla"
-              ><input type="checkbox" id="d-compra" /> Registrar también la compra al proveedor (para la
-              cuenta corriente)</label
-            >
-            <div class="fila-campos" id="d-compra-datos" hidden>
-              <div class="campo">
-                <label for="d-comprobante">N° de factura o remito</label
-                ><input id="d-comprobante" class="entrada" />
-              </div>
-              <div class="campo">
-                <label for="d-total-compra">Total de la compra</label
-                ><input
-                  id="d-total-compra"
-                  class="entrada entrada-numero"
-                  inputmode="decimal"
-                  placeholder="Si se deja vacío, usa el total calculado"
-                />
-              </div>
-            </div>
-          </fieldset>
-          <div class="campo"><label for="d-notas">Notas</label><input id="d-notas" class="entrada" /></div>
-          <div>
-            <button class="btn btn-primario btn-grande" type="submit">
-              ${icono('check')} Guardar ingreso
-            </button>
-          </div>
-        </form>
-      </div>`,
+          ${porProveedor.length > 1 ? html`<div class="chips" style="margin-bottom: 12px">${porProveedor.map(([n, v]) => html`<span class="chip" style="padding-right: 12px">${n}: <strong>${pesos(v)}</strong></span>`)}</div>` : ''}
+          <div id="m-lista"></div>
+        </div>`,
     );
-    const leerFila = (f) => {
-      const p = productoPorNombre(f.producto);
-      if (!p) return null;
-      const cant = p.unidad === 'kg' ? parsearKg(f.cantidad) : Number(f.cantidad);
-      const costo = f.costo.trim() ? parsearPesos(f.costo) : null;
-      return { p, cant, costo };
-    };
-    const actualizar = () => {
-      let total = 0;
-      filasDirecto.forEach((f, i) => {
-        const r = leerFila(f);
-        const celda = $(`[data-sub="${i}"]`, cuerpo);
-        if (r && r.cant > 0 && r.costo != null) {
-          const sub = r.p.unidad === 'kg' ? Math.round((r.costo * r.cant) / 1000) : r.costo * r.cant;
-          total += sub;
-          celda.textContent = pesos(sub);
-        } else celda.textContent = r ? (r.p.unidad === 'kg' ? 'por kg' : 'por unidad') : '—';
-      });
-      $('#d-total', cuerpo).textContent = pesos(total);
-      return total;
-    };
-    $$('[data-campo]', cuerpo).forEach((inp) =>
-      inp.addEventListener('input', () => {
-        filasDirecto[Number(inp.dataset.i)][inp.dataset.campo] = inp.value;
-        actualizar();
-      }),
-    );
-    $$('[data-quitar]', cuerpo).forEach((b) =>
-      b.addEventListener('click', () => {
-        filasDirecto.splice(Number(b.dataset.quitar), 1);
-        if (!filasDirecto.length) filasDirecto.push({ producto: '', cantidad: '', costo: '' });
-        renderDirecto(cuerpo);
-      }),
-    );
-    $('#d-agregar', cuerpo).addEventListener('click', () => {
-      filasDirecto.push({ producto: '', cantidad: '', costo: '' });
-      renderDirecto(cuerpo);
-      $(`#d-prod-${filasDirecto.length - 1}`, cuerpo).focus();
-    });
-    $('#d-compra', cuerpo).addEventListener(
-      'change',
-      (e) => ($('#d-compra-datos', cuerpo).hidden = !e.target.checked),
-    );
-    actualizar();
-    $('#f-directo', cuerpo).addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const items = [];
-      for (const [i, f] of filasDirecto.entries()) {
-        if (!f.producto.trim() && !f.cantidad.trim()) continue;
-        const r = leerFila(f);
-        if (!r) return error(`Fila ${i + 1}: elegí un producto de la lista.`);
-        if (!r.cant || r.cant <= 0 || !Number.isInteger(r.cant))
-          return error(`Fila ${i + 1}: la cantidad de "${r.p.nombre}" no es válida.`);
-        if (f.costo.trim() && (r.costo == null || r.costo < 0))
-          return error(`Fila ${i + 1}: el costo no es válido.`);
-        items.push({ producto_id: r.p.id, cantidad: r.cant, costo_unitario: r.costo });
-      }
-      if (!items.length) return error('Agregá al menos un producto.');
-      const proveedorId = $('#d-proveedor', cuerpo).value ? Number($('#d-proveedor', cuerpo).value) : null;
-      const datos = {
-        items,
-        proveedor_id: proveedorId,
-        fecha: $('#d-fecha', cuerpo).value || null,
-        notas: $('#d-notas', cuerpo).value || null,
-      };
-      if ($('#d-compra', cuerpo).checked) {
-        const totalTexto = $('#d-total-compra', cuerpo).value.trim();
-        datos.compra = {
-          numero_comprobante: $('#d-comprobante', cuerpo).value || null,
-          total: totalTexto ? parsearPesos(totalTexto) : null,
-        };
-      }
-      try {
-        await post('/ingresos/directo', datos);
-        exito('Ingreso de mercadería guardado. El stock ya está actualizado.');
-        filasDirecto = [{ producto: '', cantidad: '', costo: '' }];
-        await cargar();
-        render();
-      } catch (err) {
-        mostrarError(err);
-      }
-    });
-  }
-
-  // ------------------------------------------------------------------ Desposte
-
-  function renderDesposte(cuerpo) {
-    if (!plantillas.filter((p) => p.activo).length) {
+    const lista = $('#m-lista', contenedor);
+    if (!compras.length) {
       pintar(
-        cuerpo,
+        lista,
         estadoVacio({
-          icono: 'layers',
-          titulo: 'No hay plantillas de desposte',
-          texto: 'Creá una plantilla (por ejemplo "Media res") con el porcentaje de cada corte.',
-          accion: 'Crear plantilla',
+          icono: 'truck',
+          titulo: 'No hay mercadería registrada en este período',
+          texto: 'Tocá "Registrar mercadería" para anotar lo que te trajo un proveedor.',
         }),
       );
-      $('[data-accion-vacio]', cuerpo).addEventListener('click', () => editarPlantilla(null));
-      return;
-    }
-    pintar(
-      cuerpo,
-      html`<div class="tarjeta">
-        <form class="formulario" id="f-desposte" novalidate>
-          <div class="fila-campos">
-            <div class="campo">
-              <label for="dp-plantilla">Pieza</label
-              ><select id="dp-plantilla" class="entrada">
-                ${plantillas.filter((p) => p.activo).map((p) => html`<option value="${p.id}" ${desposte?.plantilla_id === p.id ? crudo('selected') : ''}>${p.nombre}</option>`)}
-              </select>
-            </div>
-            <div class="campo">
-              <label for="dp-peso">Peso total (kg)</label
-              ><input
-                id="dp-peso"
-                class="entrada entrada-numero"
-                inputmode="decimal"
-                value="${desposte ? kgEditable(desposte.peso_total) : ''}"
-                placeholder="Ej.: 110,5"
-              />
-            </div>
-            <div class="campo">
-              <label for="dp-costo">Costo total ($)</label
-              ><input
-                id="dp-costo"
-                class="entrada entrada-numero"
-                inputmode="decimal"
-                value="${desposte?.costo_texto ?? ''}"
-                placeholder="Opcional"
-              />
-            </div>
-            <div class="campo">
-              <label for="dp-proveedor">Proveedor</label
-              ><select id="dp-proveedor" class="entrada">
-                ${opcionesProveedor(desposte?.proveedor_id)}
-              </select>
-            </div>
-          </div>
-          <div><button class="btn" type="submit">${icono('calculator')} Calcular cortes</button></div>
-          <div id="dp-resultado"></div>
-        </form>
-      </div>`,
-    );
-    $('#f-desposte', cuerpo).addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const peso = parsearKg($('#dp-peso', cuerpo).value);
-      if (!peso || peso <= 0) return error('Escribí el peso total de la pieza.');
-      const costoTexto = $('#dp-costo', cuerpo).value.trim();
-      const costo = costoTexto ? parsearPesos(costoTexto) : null;
-      if (costoTexto && (costo == null || costo < 0)) return error('El costo no es válido.');
-      try {
-        const calc = await post('/desposte/calcular', {
-          plantilla_id: Number($('#dp-plantilla', cuerpo).value),
-          peso_total: peso,
-          costo_total: costo,
-        });
-        desposte = {
-          plantilla_id: calc.plantilla.id,
-          peso_total: peso,
-          costo_total: costo,
-          costo_texto: costoTexto,
-          proveedor_id: $('#dp-proveedor', cuerpo).value,
-          cortes: calc.cortes.map((c) => ({ ...c, texto: kgEditable(c.cantidad) })),
-        };
-        renderCortes(cuerpo);
-      } catch (err) {
-        mostrarError(err);
-      }
-    });
-    if (desposte) renderCortes(cuerpo);
-  }
-
-  function renderCortes(cuerpo) {
-    const res = $('#dp-resultado', cuerpo);
-    pintar(
-      res,
-      html`<p class="descripcion">
-          Revisá los kilos de cada corte: podés corregirlos con lo que realmente salió. Lo que no se asigna es
-          merma. El costo se reparte según el valor de venta de cada corte.
-        </p>
-        <div class="tabla-envoltura">
+    } else {
+      pintar(
+        lista,
+        html`<div class="tabla-envoltura">
           <table class="tabla">
             <thead>
               <tr>
-                <th>Corte</th>
-                <th class="num">% plantilla</th>
-                <th class="num">Costo estimado por kg</th>
-                <th class="num" style="width: 190px">Kilos</th>
+                <th>Fecha</th>
+                <th>Proveedor</th>
+                <th>Producto</th>
+                <th class="num">Precio</th>
+                <th class="acciones-fila"><span class="oculto-visual">Acciones</span></th>
               </tr>
             </thead>
             <tbody>
-              ${desposte.cortes.map(
-                (c, i) =>
+              ${compras.map(
+                (c) =>
                   html`<tr>
-                    <td>${c.producto}</td>
-                    <td class="num">${formatearPorcentaje(c.porcentaje)}</td>
-                    <td class="num">${c.costo_unitario != null ? pesos(c.costo_unitario) : '—'}</td>
-                    <td>
-                      <label class="oculto-visual" for="dp-c-${i}">Kilos de ${c.producto}</label
-                      ><input
-                        id="dp-c-${i}"
-                        class="entrada entrada-numero"
-                        inputmode="decimal"
-                        data-corte="${i}"
-                        value="${c.texto}"
-                      />
+                    <td>${fecha(c.fecha)}</td>
+                    <td>${c.proveedor}</td>
+                    <td>${c.detalle ?? '—'}</td>
+                    <td class="num">${pesos(c.total)}</td>
+                    <td class="acciones-fila">
+                      <button
+                        class="btn btn-fantasma btn-icono btn-chico"
+                        data-borrar="${c.id}"
+                        aria-label="Eliminar"
+                      >
+                        ${icono('trash-2')}
+                      </button>
                     </td>
                   </tr>`,
               )}
             </tbody>
-            <tfoot>
-              <tr>
-                <td>Aprovechable</td>
-                <td></td>
-                <td></td>
-                <td class="num" id="dp-aprov">—</td>
-              </tr>
-              <tr>
-                <td>Merma</td>
-                <td></td>
-                <td></td>
-                <td class="num" id="dp-merma">—</td>
-              </tr>
-            </tfoot>
           </table>
-        </div>
-        <div class="total-linea" id="dp-costo-kg"></div>
-        <label class="casilla"
-          ><input type="checkbox" id="dp-compra" /> Registrar también la compra al proveedor</label
-        >
-        <div class="campo" id="dp-compra-datos" hidden>
-          <label for="dp-comprobante">N° de factura o remito</label
-          ><input id="dp-comprobante" class="entrada" />
-        </div>
-        <p id="dp-error" role="alert" style="color: var(--peligro); margin: 0; min-height: 1.4em"></p>
-        <div>
-          <button type="button" class="btn btn-primario btn-grande" id="dp-confirmar">
-            ${icono('check')} Confirmar ingreso
-          </button>
         </div>`,
-    );
-    const actualizar = () => {
-      let aprov = 0;
-      let ok = true;
-      desposte.cortes.forEach((c) => {
-        const g = c.texto.trim() === '' ? 0 : parsearKg(c.texto);
-        if (g == null || g < 0) ok = false;
-        else aprov += g;
+      );
+    }
+    $('#nueva', contenedor).addEventListener('click', registrar);
+    $('#ver-ganancia', contenedor)?.addEventListener('click', verGanancia);
+    for (const [id, clave] of [
+      ['#m-desde', 'desde'],
+      ['#m-hasta', 'hasta'],
+      ['#m-fprov', 'proveedor_id'],
+    ]) {
+      $(id, contenedor).addEventListener('change', async (e) => {
+        filtros[clave] = e.target.value;
+        try {
+          await cargar();
+          render();
+        } catch (err) {
+          mostrarError(err);
+        }
       });
-      const merma = desposte.peso_total - aprov;
-      $('#dp-aprov', res).textContent = ok ? formatearKg(aprov) : '—';
-      $('#dp-merma', res).textContent = ok
-        ? `${formatearKg(merma)} (${formatearPorcentaje(Math.round((merma * 10000) / desposte.peso_total))})`
-        : '—';
-      $('#dp-merma', res).style.color = merma < 0 ? 'var(--peligro)' : '';
-      $('#dp-error', res).textContent = !ok
-        ? 'Hay kilos que no son válidos.'
-        : merma < 0
-          ? 'Los cortes suman más que el peso total.'
-          : '';
-      $('#dp-costo-kg', res).innerHTML =
-        desposte.costo_total && aprov > 0
-          ? `<span>Costo por kg aprovechable</span><strong>${pesos(Math.round((desposte.costo_total * 1000) / aprov))}</strong>`
-          : '';
-      return ok && merma >= 0;
-    };
-    $$('[data-corte]', res).forEach((inp) =>
-      inp.addEventListener('input', () => {
-        desposte.cortes[Number(inp.dataset.corte)].texto = inp.value;
-        actualizar();
+    }
+    $$('[data-borrar]', contenedor).forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (
+          !(await confirmar('Se elimina este registro de mercadería. Necesita el PIN.', {
+            titulo: 'Eliminar mercadería',
+            peligro: true,
+            textoSi: 'Eliminar',
+          }))
+        )
+          return;
+        try {
+          await del(`/compras/${b.dataset.borrar}`);
+          exito('Registro eliminado.');
+          await cargar();
+          render();
+        } catch (err) {
+          mostrarError(err);
+        }
       }),
     );
-    $('#dp-compra', res).addEventListener(
-      'change',
-      (e) => ($('#dp-compra-datos', res).hidden = !e.target.checked),
-    );
-    actualizar();
-    $('#dp-confirmar', res).addEventListener('click', async () => {
-      if (!actualizar()) return;
-      const proveedor = $('#dp-proveedor', cuerpo).value;
-      const datos = {
-        plantilla_id: desposte.plantilla_id,
-        peso_total: desposte.peso_total,
-        costo_total: desposte.costo_total,
-        proveedor_id: proveedor ? Number(proveedor) : null,
-        cortes: desposte.cortes.map((c) => ({
-          producto_id: c.producto_id,
-          cantidad: c.texto.trim() === '' ? 0 : parsearKg(c.texto),
-        })),
-      };
-      if ($('#dp-compra', res).checked)
-        datos.compra = { numero_comprobante: $('#dp-comprobante', res).value || null };
-      try {
-        const ing = await post('/ingresos/desposte', datos);
-        exito(
-          `Desposte guardado: ${ing.items.length} cortes ingresados al stock. Merma: ${formatearKg(ing.merma)}.`,
-        );
-        desposte = null;
-        await cargar();
-        render();
-      } catch (err) {
-        mostrarError(err);
-      }
-    });
-  }
-
-  // ------------------------------------------------------------------ Plantillas
-
-  function renderPlantillas(cuerpo) {
-    pintar(
-      cuerpo,
-      html`<div class="barra-herramientas">
-          <button class="btn btn-primario" id="pl-nueva">${icono('plus')} Nueva plantilla</button>
-        </div>
-        ${
-          plantillas.length
-            ? html`<div class="grilla grilla-3">
-                ${plantillas.map(
-                  (p) =>
-                    html`<div class="tarjeta" style="margin: 0">
-                      <div class="tarjeta-titulo">
-                        <h3>${p.nombre}</h3>
-                        ${p.activo ? '' : html`<span class="insignia">Inactiva</span>`}
-                        <div class="acciones">
-                          <button class="btn btn-chico" data-editar="${p.id}">
-                            ${icono('pencil')} Editar
-                          </button>
-                        </div>
-                      </div>
-                      <p class="descripcion">
-                        ${p.cortes.length} cortes · Merma ${formatearPorcentaje(p.merma)}
-                      </p>
-                      <p class="ayuda-campo">
-                        ${p.cortes
-                          .slice(0, 6)
-                          .map((c) => c.producto)
-                          .join(', ')}${p.cortes.length > 6 ? '…' : ''}
-                      </p>
-                    </div>`,
-                )}
-              </div>`
-            : estadoVacio({
-                icono: 'layers',
-                titulo: 'No hay plantillas',
-                texto: 'Una plantilla indica qué porcentaje de cada corte sale de una pieza entera.',
-              })
-        }`,
-    );
-    $('#pl-nueva', cuerpo).addEventListener('click', () => editarPlantilla(null));
-    $$('[data-editar]', cuerpo).forEach((b) =>
-      b.addEventListener('click', () =>
-        editarPlantilla(plantillas.find((p) => p.id === Number(b.dataset.editar))),
-      ),
+    $('#exportar', contenedor).addEventListener('click', () =>
+      exportarExcel(`mercaderia-${filtros.desde}-a-${filtros.hasta}.xlsx`, [
+        {
+          nombre: 'Mercadería',
+          filas: compras.map((c) => ({
+            fecha: c.fecha.slice(0, 10),
+            proveedor: c.proveedor,
+            producto: c.detalle ?? '',
+            precio: c.total / 100,
+          })),
+        },
+      ]).catch(mostrarError),
     );
   }
 
-  async function editarPlantilla(pl) {
-    const porKg = productos.filter((p) => p.unidad === 'kg');
-    let cortes = pl
-      ? pl.cortes.map((c) => ({ producto: c.producto, pct: String(c.porcentaje / 100).replace('.', ',') }))
-      : [{ producto: '', pct: '' }];
+  async function registrar() {
+    const activos = proveedores.filter((p) => p.activo);
+    if (!activos.length) {
+      exito('Primero cargá un proveedor en la pantalla Proveedores.');
+      navegar?.('proveedores');
+      return;
+    }
+    const usados = [...new Set(compras.map((c) => c.detalle).filter(Boolean))].slice(0, 30);
     const m = abrirModal({
-      titulo: pl ? `Editar plantilla · ${pl.nombre}` : 'Nueva plantilla de desposte',
-      iconoTitulo: 'layers',
-      ancho: 'ancho',
-      etiqueta: 'plantilla',
-      contenido: html`<datalist id="lista-kg">
-          ${porKg.map((p) => html`<option value="${p.nombre}"></option>`)}
+      titulo: 'Registrar mercadería',
+      iconoTitulo: 'truck',
+      etiqueta: 'mercaderia',
+      contenido: html`<datalist id="m-productos">
+          ${usados.map((d) => html`<option value="${d}"></option>`)}
         </datalist>
-        <div class="fila-campos">
+        <form class="formulario" novalidate>
           <div class="campo">
-            <label for="pl-nombre">Nombre</label
+            <label for="mc-proveedor">Proveedor *</label
+            ><select id="mc-proveedor" class="entrada">
+              ${activos.map((p) => html`<option value="${p.id}">${p.razon_social}</option>`)}
+            </select>
+          </div>
+          <div class="campo">
+            <label for="mc-producto">Producto *</label
             ><input
-              id="pl-nombre"
+              id="mc-producto"
               class="entrada"
-              value="${pl?.nombre ?? ''}"
-              placeholder="Ej.: Media res"
+              list="m-productos"
+              placeholder="Ej.: Media res, 5 cajones de pollo"
               autofocus
             />
           </div>
-          <div class="campo">
-            <label for="pl-merma">Merma (%)</label
-            ><input
-              id="pl-merma"
-              class="entrada entrada-numero"
-              inputmode="decimal"
-              value="${pl ? String(pl.merma / 100).replace('.', ',') : ''}"
-            />
+          <div class="fila-campos">
+            <div class="campo">
+              <label for="mc-total">Precio total *</label
+              ><input id="mc-total" class="entrada entrada-numero" inputmode="decimal" placeholder="$" />
+            </div>
+            <div class="campo">
+              <label for="mc-fecha">Fecha</label
+              ><input id="mc-fecha" type="date" class="entrada" value="${estado.hoy}" max="${estado.hoy}" />
+            </div>
           </div>
-          ${pl ? html`<label class="casilla"><input type="checkbox" id="pl-activo" ${pl.activo ? crudo('checked') : ''} /> Activa</label>` : ''}
-        </div>
-        <div id="pl-cortes"></div>
-        <div class="total-linea" style="font-size: 1.1rem">
-          <span>Suma (cortes + merma)</span><strong id="pl-suma">—</strong>
-        </div>
-        <p id="pl-error" role="alert" style="color: var(--peligro); margin: 0; min-height: 1.4em"></p>`,
+          <p id="mc-error" role="alert" style="color: var(--peligro); margin: 0; min-height: 1.4em"></p>
+        </form>`,
       pie: html`<button class="btn" data-cerrar>Cancelar</button
-        ><button class="btn btn-primario" data-aceptar>${icono('save')} Guardar</button>`,
+        ><button class="btn btn-primario" data-aceptar>${icono('check')} Guardar</button>`,
     });
     const d = m.dialogo;
-    const suma = () => {
-      let s = parsearPorcentaje($('#pl-merma', d).value || '0') ?? NaN;
-      for (const c of cortes) s += parsearPorcentaje(c.pct || '0') ?? NaN;
-      return s;
-    };
-    const actualizarSuma = () => {
-      const s = suma();
-      const el = $('#pl-suma', d);
-      el.textContent = Number.isNaN(s) ? '—' : formatearPorcentaje(s);
-      el.style.color = s === 10000 ? 'var(--exito)' : 'var(--peligro)';
-    };
-    const pintarCortes = () => {
-      pintar(
-        $('#pl-cortes', d),
-        html`<div class="tabla-envoltura">
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Corte (producto por kg)</th>
-                  <th class="num" style="width: 140px">%</th>
-                  <th><span class="oculto-visual">Quitar</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${cortes.map(
-                  (c, i) =>
-                    html`<tr>
-                      <td>
-                        <label class="oculto-visual" for="pl-p-${i}">Corte ${i + 1}</label
-                        ><input
-                          id="pl-p-${i}"
-                          class="entrada"
-                          list="lista-kg"
-                          data-c="producto"
-                          data-i="${i}"
-                          value="${c.producto}"
-                        />
-                      </td>
-                      <td>
-                        <label class="oculto-visual" for="pl-pct-${i}">Porcentaje ${i + 1}</label
-                        ><input
-                          id="pl-pct-${i}"
-                          class="entrada entrada-numero"
-                          inputmode="decimal"
-                          data-c="pct"
-                          data-i="${i}"
-                          value="${c.pct}"
-                        />
-                      </td>
-                      <td>
-                        <button
-                          class="btn btn-fantasma btn-icono btn-chico"
-                          data-q="${i}"
-                          aria-label="Quitar corte ${i + 1}"
-                        >
-                          ${icono('x')}
-                        </button>
-                      </td>
-                    </tr>`,
-                )}
-              </tbody>
-            </table>
-          </div>
-          <button class="btn" id="pl-agregar" style="margin-top: 8px">
-            ${icono('plus')} Agregar corte
-          </button>`,
-      );
-      $$('[data-c]', d).forEach((inp) =>
-        inp.addEventListener('input', () => {
-          cortes[Number(inp.dataset.i)][inp.dataset.c] = inp.value;
-          actualizarSuma();
-        }),
-      );
-      $$('[data-q]', d).forEach((b) =>
-        b.addEventListener('click', () => {
-          cortes.splice(Number(b.dataset.q), 1);
-          pintarCortes();
-        }),
-      );
-      $('#pl-agregar', d).addEventListener('click', () => {
-        cortes.push({ producto: '', pct: '' });
-        pintarCortes();
-        $(`#pl-p-${cortes.length - 1}`, d).focus();
-      });
-      actualizarSuma();
-    };
-    pintarCortes();
-    $('#pl-merma', d).addEventListener('input', actualizarSuma);
-    $('[data-aceptar]', d).addEventListener('click', async () => {
-      const err = (t) => ($('#pl-error', d).textContent = t);
-      const lista = [];
-      for (const c of cortes.filter((x) => x.producto.trim() || x.pct.trim())) {
-        const p = productoPorNombre(c.producto);
-        if (!p) return err(`"${c.producto}" no es un producto. Elegilo de la lista.`);
-        const pct = parsearPorcentaje(c.pct);
-        if (!pct || pct <= 0) return err(`El porcentaje de "${p.nombre}" no es válido.`);
-        lista.push({ producto_id: p.id, porcentaje: pct });
-      }
-      const merma = parsearPorcentaje($('#pl-merma', d).value || '0');
-      const datos = { nombre: $('#pl-nombre', d).value.trim(), merma: merma ?? -1, cortes: lista };
-      if (pl) datos.activo = $('#pl-activo', d).checked;
+    const falla = (t) => ($('#mc-error', d).textContent = t);
+    const guardar = async () => {
+      const producto = $('#mc-producto', d).value.trim();
+      const total = parsearPesos($('#mc-total', d).value);
+      if (!producto) return falla('Escribí qué producto es.');
+      if (!total || total <= 0) return falla('Escribí el precio total.');
       try {
-        if (pl) await put(`/plantillas/${pl.id}`, datos);
-        else await post('/plantillas', datos);
+        await post('/compras', {
+          proveedor_id: Number($('#mc-proveedor', d).value),
+          fecha: $('#mc-fecha', d).value || null,
+          total,
+          detalle: producto,
+        });
         m.cerrar(true);
       } catch (e) {
-        err(e.message);
+        falla(e.message);
       }
+    };
+    $('[data-aceptar]', d).addEventListener('click', guardar);
+    $('form', d).addEventListener('submit', (e) => {
+      e.preventDefault();
+      guardar();
     });
     if (await m.resultado) {
-      exito('Plantilla guardada.');
+      exito('Mercadería registrada.');
       await cargar();
       render();
     }
-  }
-
-  // ------------------------------------------------------------------ Historial
-
-  async function renderHistorial(cuerpo) {
-    const lista = await get('/ingresos');
-    if (!lista.length) {
-      pintar(
-        cuerpo,
-        estadoVacio({
-          icono: 'history',
-          titulo: 'Todavía no hay ingresos',
-          texto: 'Los ingresos de mercadería de los últimos 60 días aparecen acá.',
-        }),
-      );
-      return;
-    }
-    pintar(
-      cuerpo,
-      html`<div class="tabla-envoltura">
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Tipo</th>
-              <th>Detalle</th>
-              <th>Proveedor</th>
-              <th class="num">Peso / ítems</th>
-              <th class="num">Costo</th>
-              <th class="acciones-fila"><span class="oculto-visual">Acciones</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${lista.map(
-              (i) =>
-                html`<tr>
-                  <td>${fechaHora(i.fecha)}</td>
-                  <td>
-                    <span class="insignia ${i.tipo === 'desposte' ? 'insignia-info' : ''}"
-                      >${i.tipo === 'desposte' ? 'Desposte' : 'Directo'}</span
-                    >
-                  </td>
-                  <td>
-                    ${i.descripcion}${i.compra_id ? html` <span class="insignia insignia-exito">Con compra</span>` : ''}
-                  </td>
-                  <td>${i.proveedor ?? '—'}</td>
-                  <td class="num">
-                    ${i.peso_total ? formatearKg(i.peso_total) : `${i.cantidad_items} ítems`}
-                  </td>
-                  <td class="num">${i.costo_total != null ? pesos(i.costo_total) : '—'}</td>
-                  <td class="acciones-fila">
-                    <button class="btn btn-chico" data-ver="${i.id}">${icono('eye')} Ver</button>
-                  </td>
-                </tr>`,
-            )}
-          </tbody>
-        </table>
-      </div>`,
-    );
-    $$('[data-ver]', cuerpo).forEach((b) =>
-      b.addEventListener('click', async () => {
-        const ing = await get(`/ingresos/${b.dataset.ver}`).catch(mostrarError);
-        if (!ing) return;
-        abrirModal({
-          titulo: `Ingreso del ${fechaHora(ing.fecha)}`,
-          iconoTitulo: 'truck',
-          ancho: 'ancho',
-          contenido: html`${ing.tipo === 'desposte' ? html`<p>${ing.descripcion} · Peso total ${formatearKg(ing.peso_total)} · Merma ${formatearKg(ing.merma)}</p>` : ''}
-            <div class="tabla-envoltura">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th class="num">Cantidad</th>
-                    <th class="num">Costo unitario</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${ing.items.map(
-                    (it) =>
-                      html`<tr>
-                        <td>${it.producto}</td>
-                        <td class="num">${cantidad(it.cantidad, it.unidad)}</td>
-                        <td class="num">${it.costo_unitario != null ? pesos(it.costo_unitario) : '—'}</td>
-                      </tr>`,
-                  )}
-                </tbody>
-              </table>
-            </div>
-            ${ing.notas ? html`<p><strong>Notas:</strong> ${ing.notas}</p>` : ''}`,
-          pie: html`<button class="btn btn-primario" data-cerrar autofocus>Cerrar</button>`,
-        });
-      }),
-    );
   }
 
   await cargar();

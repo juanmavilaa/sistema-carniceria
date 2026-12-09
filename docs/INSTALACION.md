@@ -29,7 +29,17 @@ Consumo medido: el servidor usa unos 70 MB de RAM y nada de CPU en reposo; la ve
    - detecta que el paquete trae Node.js y los componentes (no usa internet);
    - crea la carpeta `data` (base de datos, respaldos y registros) y el archivo `.env`;
    - crea en el escritorio el acceso directo **"Carnicería - Caja"**.
-4. Borrar el .zip del Escritorio (ya no se usa).
+4. **Activar la licencia de esta PC** (lo hace quien instala, una sola vez). El sistema solo arranca en la PC
+   que tiene su licencia. El generador no viaja en el paquete:
+   1. Copiar `scriptsgenerar-licencia.js` desde la PC de desarrollo a `C:SistemaCarniceriascripts`.
+   2. Abrir una consola en `C:SistemaCarniceria` y ejecutar `runtime
+ode.exe scriptsgenerar-licencia.js`.
+      Tiene que decir "Licencia creada para este equipo".
+   3. Borrar `C:SistemaCarniceriascriptsgenerar-licencia.js`.
+
+   La licencia queda en `C:ProgramDataSistemaCarnicerialicense.lock` y no se toca al actualizar el sistema.
+
+5. Borrar el .zip del Escritorio (ya no se usa).
 
 > **Alternativa sin paquete:** copiar la carpeta del proyecto, instalar Node.js LTS desde <https://nodejs.org/es>
 > y ejecutar `instalar.bat`, que en ese caso descarga los componentes (necesita internet una vez).
@@ -91,6 +101,7 @@ en Configuración › Respaldos (ver [RESPALDOS.md](RESPALDOS.md)).
 
 | Problema                              | Qué hacer                                                                                        |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| "No está autorizado en este equipo"   | Falta la licencia (paso 3.4). Si se cambió el disco o la placa, generarla con `--reemplazar`.    |
 | "No se encontró Node.js"              | Instalar Node.js LTS (paso 2) y volver a ejecutar `instalar.bat`.                                |
 | La ventana dice "No se pudo conectar" | Cerrar todo, ejecutar `detener.bat` y abrir de nuevo. Revisar `data\logs`.                       |
 | "El puerto ya está en uso"            | Otro programa usa el puerto 3210: cambiar `PUERTO` en `.env` (por ejemplo 3211).                 |

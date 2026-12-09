@@ -1,6 +1,6 @@
 // Simula un día completo de trabajo en la carnicería, de punta a punta, usando la interfaz.
 import { test, expect } from '@playwright/test';
-import { api, centavos, ingresarPin, irA, prepararPagina } from './ayudantes.js';
+import { api, centavos, CODIGO_ANULACION, ingresarPin, irA, prepararPagina, token } from './ayudantes.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -164,7 +164,7 @@ test('4. descuento grande con PIN, venta suspendida y retomada', async () => {
   await cerrarToasts();
 });
 
-test('5. anulación con PIN y facturación deshabilitada', async () => {
+test('5. anulación con código de barras y facturación deshabilitada', async () => {
   await page.getByRole('tab', { name: 'Ventas del día' }).click();
   const filas = page.locator('#contenido-caja tbody tr');
   await expect(filas).toHaveCount(3);
@@ -176,48 +176,43 @@ test('5. anulación con PIN y facturación deshabilitada', async () => {
   await cerrarToasts();
   await filas.first().locator('[data-ver]').click();
   await page.locator('#v-anular').click();
+  // El lector escanea el código y manda Enter: falta el motivo, así que la ventana no se cierra.
+  await page.locator('input[name="codigo"]').fill(CODIGO_ANULACION);
+  await page.locator('input[name="codigo"]').press('Enter');
+  await expect(page.locator('dialog')).toContainText('Escribí el motivo');
   await page.locator('input[name="motivo"]').fill('El cliente se arrepintió');
   await page.locator('input[name="motivo"]').press('Enter');
-  await expect(page.locator('#contenido-caja tbody tr').first()).toContainText('Anulada');
+  await expect(toast()).toContainText('anulada');
   await cerrarToasts();
+  await page.getByRole('tab', { name: 'Ventas anuladas' }).click();
+  await expect(page.locator('#contenido-caja')).toContainText('El cliente se arrepintió');
 });
 
-test('6. ingreso de mercadería por desposte', async () => {
-  await irA(page, 'mercaderia');
-  await page.getByRole('tab', { name: 'Desposte', exact: true }).click();
-  await page.locator('#dp-plantilla').selectOption({ label: 'Media res' });
-  await page.locator('#dp-peso').fill('110');
-  await page.locator('#dp-costo').fill('450000');
-  await page.getByRole('button', { name: 'Calcular cortes' }).click();
-  await expect(page.locator('#dp-resultado tbody tr').first()).toContainText('Asado de tira');
-  // Ajuste manual de un corte
-  await page.locator('#dp-c-0').fill('14');
-  await expect(page.locator('#dp-merma')).not.toHaveText('—');
-  await page.locator('#dp-confirmar').click();
-  await expect(toast()).toContainText('Desposte guardado');
-  await cerrarToasts();
-  await page.getByRole('tab', { name: 'Historial', exact: true }).click();
-  await expect(page.locator('#m-cuerpo tbody tr').first()).toContainText('Desposte Media res');
-});
-
-test('7. compra y pago parcial a proveedor', async () => {
+test('6. alta de proveedor', async () => {
   await irA(page, 'proveedores');
-  await page.locator('#compra').click();
-  await page.locator('#c-nro').fill('A-0001-00001234');
-  await page.locator('#c-total').fill('100000');
+  await page.locator('#nuevo').click();
+  await page.locator('#pv-razon').fill('Frigorífico La Pampa');
+  await page.locator('#pv-rubro').fill('Vacuno');
   await page.locator('[data-aceptar]').click();
-  await expect(toast()).toContainText('Compra registrada');
+  await expect(toast()).toContainText('Proveedor guardado');
   await cerrarToasts();
-  await page.locator('#pago').click();
-  await page.locator('#pg-monto').fill('40000');
-  await page.locator('#pg-medio').selectOption({ label: 'Transferencia' });
+  await expect(page.locator('#pv-cuerpo')).toContainText('Frigorífico La Pampa');
+});
+
+test('7. registro de mercadería', async () => {
+  await page.locator('#mercaderia').click();
+  await expect(page.getByRole('heading', { name: 'Mercadería', exact: true })).toBeVisible();
+  await page.locator('#nueva').click();
+  await page.locator('#mc-proveedor').selectOption({ label: 'Frigorífico La Pampa' });
   await page.locator('[data-aceptar]').click();
-  await expect(toast()).toContainText('Pago registrado');
+  await expect(page.locator('#mc-error')).toContainText('qué producto');
+  await page.locator('#mc-producto').fill('Media res');
+  await page.locator('#mc-total').fill('100000');
+  await page.locator('[data-aceptar]').click();
+  await expect(toast()).toContainText('Mercadería registrada');
   await cerrarToasts();
-  await expect(page.locator('.kpi', { hasText: 'Deuda total' })).toContainText('$ 60.000,00');
-  await page.locator('[data-cc]').first().click();
-  await expect(page.locator('dialog')).toContainText('Cuenta corriente');
-  await page.keyboard.press('Escape');
+  await expect(page.locator('#m-lista')).toContainText('Media res');
+  await expect(page.locator('.kpi', { hasText: 'Comprado en la lista' })).toContainText('$ 100.000,00');
 });
 
 test('8. gasto en efectivo desde la caja', async () => {
@@ -254,18 +249,41 @@ test('9. cierre de caja con arqueo', async () => {
 
 test('10. el balance cuadra con lo operado', async ({ request }) => {
   await irA(page, 'balance');
+  // El balance está protegido con el PIN del dueño.
+  if (
+    await page
+      .locator('#campo-pin')
+      .isVisible()
+      .catch(() => false)
+  )
+    await ingresarPin(page);
+  else if (
+    await page
+      .locator('#b-desbloquear')
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await page.locator('#b-desbloquear').click();
+    await ingresarPin(page);
+  }
   await page.getByRole('tab', { name: 'Día', exact: true }).click();
   // Ventas vigentes: 47.002,60 + 960 = 47.962,60 (la de 16.500 se anuló)
   await expect(page.locator('.kpi', { hasText: 'Ventas' }).first()).toContainText('$ 47.962,60');
   await expect(page.locator('.kpi', { hasText: 'Gastos' }).first()).toContainText('$ 15.000,00');
-  await expect(page.locator('.kpi', { hasText: 'Compras' }).first()).toContainText('$ 100.000,00');
-  const neto = await page.locator('.kpi', { hasText: 'Resultado neto' }).locator('.kpi-valor').textContent();
-  expect(centavos(neto)).toBe(4796260 - 10000000 - 1500000);
+  await expect(page.locator('.kpi', { hasText: 'Mercadería comprada' }).first()).toContainText(
+    '$ 100.000,00',
+  );
+  const ganancia = await page
+    .locator('.kpi', { hasText: 'Ganancia' })
+    .first()
+    .locator('.kpi-valor')
+    .textContent();
+  expect(centavos(ganancia)).toBe(4796260 - 10000000 - 1500000);
   const { hoy } = await api(request, 'GET', '/inicio');
-  const balance = await api(request, 'GET', `/balance/dia?fecha=${hoy}`);
+  const balance = await api(request, 'GET', `/balance/dia?fecha=${hoy}`, undefined, await token(request));
   expect(balance.totales.ventas).toBe(4796260);
   expect(balance.por_medio.reduce((s, m) => s + m.total, 0)).toBe(4796260);
-  await expect(page.locator('canvas#g-dias')).toBeVisible();
+  await expect(page.locator('canvas#g-horas')).toBeVisible();
   const porMedio = page.locator('.tarjeta', { hasText: 'Ventas por medio de pago' });
   await expect(porMedio).toContainText('Débito');
 });
@@ -354,12 +372,20 @@ test('13. facturación simulada de punta a punta', async () => {
   await cerrarToasts();
   await expect(page.locator('#contenido-caja tbody tr').first()).toContainText('Facturada');
   await page.locator('#contenido-caja tbody tr').first().locator('[data-ver]').click();
-  await expect(page.locator('.vista-previa-ticket')).toContainText('Factura C N° 0003-00000001');
+  const ticket = page.locator('.vista-previa-ticket');
+  await expect(ticket).toContainText('FACTURA C');
+  await expect(ticket).toContainText('Punto de venta0003');
+  await expect(ticket).toContainText('Comp. Nro.00000001');
+  await expect(ticket).toContainText('A CONSUMIDOR FINAL');
   await expect(page.locator('.vista-previa-ticket')).toContainText('SIMULADO - SIN VALIDEZ FISCAL');
   await expect(page.locator('.vista-previa-ticket .qr svg')).toBeVisible();
   // Anular una venta facturada emite nota de crédito
   await page.locator('#v-anular').click();
+  await page.locator('input[name="codigo"]').fill(CODIGO_ANULACION);
   await page.locator('input[name="motivo"]').fill('Devolución');
   await page.locator('input[name="motivo"]').press('Enter');
-  await expect(page.locator('#contenido-caja tbody tr').first()).toContainText('Anulada');
+  await expect(toast()).toContainText('anulada');
+  await cerrarToasts();
+  await page.getByRole('tab', { name: 'Ventas anuladas' }).click();
+  await expect(page.locator('#contenido-caja')).toContainText('Devolución');
 });

@@ -7,7 +7,6 @@ import {
   $$,
   abrirModal,
   botonAyuda,
-  cantidad,
   crudo,
   error,
   estadoVacio,
@@ -16,9 +15,7 @@ import {
   formatearPorcentaje,
   html,
   icono,
-  kgEditable,
   mostrarError,
-  parsearKg,
   parsearPesos,
   parsearPorcentaje,
   pesos,
@@ -140,7 +137,6 @@ export async function montar(contenedor) {
                 <th class="num">Precio</th>
                 <th class="num">Costo</th>
                 <th class="num">Margen</th>
-                <th class="num">Stock</th>
                 <th class="acciones-fila"><span class="oculto-visual">Acciones</span></th>
               </tr>
             </thead>
@@ -167,9 +163,6 @@ export async function montar(contenedor) {
                   <td class="num"><strong>${pesos(p.precio)}</strong>${p.unidad === 'kg' ? '/kg' : ''}</td>
                   <td class="num">${p.costo != null ? pesos(p.costo) : '—'}</td>
                   <td class="num">${margen != null ? formatearPorcentaje(margen) : '—'}</td>
-                  <td class="num">
-                    ${p.stock_actual < 0 ? html`<span class="insignia insignia-peligro">${cantidad(p.stock_actual, p.unidad)}</span>` : cantidad(p.stock_actual, p.unidad)}
-                  </td>
                   <td class="acciones-fila">
                     <button
                       class="btn btn-fantasma btn-icono btn-chico"
@@ -271,17 +264,35 @@ export async function montar(contenedor) {
             ><input id="p-plu" class="entrada" inputmode="numeric" value="${p?.plu ?? ''}" />
             <span class="ayuda-campo">El número del producto en la balanza.</span>
           </div>
+        </div>
+        <div class="fila-campos">
           <div class="campo">
-            <label for="p-minimo">Stock mínimo</label
-            ><input
-              id="p-minimo"
-              class="entrada entrada-numero"
-              inputmode="decimal"
-              value="${p ? (p.unidad === 'kg' ? kgEditable(p.stock_minimo) : p.stock_minimo) : ''}"
-            />
-            <span class="ayuda-campo">Avisa cuando queda menos.</span>
+            <label for="p-iva">IVA del producto</label
+            ><select id="p-iva" class="entrada">
+              ${[
+                [4, '10,5 %'],
+                [5, '21 %'],
+                [3, '0 %'],
+                [6, '27 %'],
+                [8, '5 %'],
+                [9, '2,5 %'],
+                [2, 'Exento'],
+                [1, 'No gravado'],
+              ].map(
+                ([id, n]) =>
+                  html`<option value="${id}" ${id === (p?.alicuota_iva ?? 4) ? crudo('selected') : ''}>
+                    ${n}
+                  </option>`,
+              )}
+            </select>
+            <span class="ayuda-campo"
+              >El precio ya incluye el IVA. ${p && !p.iva_confirmado ? 'Todavía sin confirmar.' : ''}</span
+            >
           </div>
-          ${nuevo ? html`<div class="campo"><label for="p-stock">Stock inicial</label><input id="p-stock" class="entrada entrada-numero" inputmode="decimal" /></div>` : ''}
+          <label class="casilla" style="align-self: end"
+            ><input type="checkbox" id="p-iva-ok" ${p?.iva_confirmado ? crudo('checked') : ''} /> IVA
+            confirmado</label
+          >
         </div>
         ${nuevo ? '' : html`<label class="casilla"><input type="checkbox" id="p-activo" ${p.activo ? crudo('checked') : ''} /> Producto activo (se puede vender)</label>`}
         ${nuevo ? '' : html`<p class="ayuda-campo">${icono('lock')} Cambiar el precio de venta pide el PIN del dueño y queda en el historial.</p>`}
@@ -301,17 +312,12 @@ export async function montar(contenedor) {
     const guardar = async (e) => {
       e?.preventDefault();
       const err = (t) => ($('#p-error', d).textContent = t);
-      const esKg = unidad.value === 'kg';
       const precio = parsearPesos($('#p-precio', d).value);
       if (!$('#p-nombre', d).value.trim()) return err('Escribí el nombre del producto.');
       if (precio == null || precio < 0) return err('El precio no es válido.');
       const costoTexto = $('#p-costo', d).value.trim();
       const costo = costoTexto ? parsearPesos(costoTexto) : null;
       if (costoTexto && (costo == null || costo < 0)) return err('El costo no es válido.');
-      const leerCant = (t) => (t.trim() === '' ? 0 : esKg ? parsearKg(t) : Number(t));
-      const minimo = leerCant($('#p-minimo', d).value);
-      if (minimo == null || !Number.isInteger(minimo) || minimo < 0)
-        return err('El stock mínimo no es válido.');
       const pluTexto = $('#p-plu', d).value.trim();
       const datos = {
         nombre: $('#p-nombre', d).value.trim(),
@@ -321,14 +327,13 @@ export async function montar(contenedor) {
         costo,
         codigo_barras: $('#p-codigo', d).value.trim() || null,
         plu: pluTexto ? Number(pluTexto) : null,
-        stock_minimo: minimo,
+        alicuota_iva: Number($('#p-iva', d).value),
+        iva_confirmado: $('#p-iva-ok', d).checked,
       };
       if (pluTexto && !Number.isInteger(datos.plu)) return err('El PLU debe ser un número.');
       try {
         if (nuevo) {
-          const stock = leerCant($('#p-stock', d).value);
-          if (stock == null || !Number.isInteger(stock)) return err('El stock inicial no es válido.');
-          await post('/productos', { ...datos, stock_inicial: stock });
+          await post('/productos', datos);
         } else {
           datos.activo = $('#p-activo', d).checked;
           await put(`/productos/${p.id}`, datos);

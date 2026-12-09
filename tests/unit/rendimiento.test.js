@@ -50,7 +50,7 @@ function sembrar(ctx) {
 }
 
 test('rendimiento: agregar ítem y cobrar en menos de 150 ms con 2.000 productos y 50.000 ventas', async () => {
-  const { ctx, pedir } = await nuevaApp();
+  const { ctx, pedir, autorizar } = await nuevaApp();
   sembrar(ctx);
   assert.equal(ctx.db.prepare('SELECT COUNT(*) FROM ventas').pluck().get(), 50000);
   await pedir('POST', '/api/caja/abrir', { fondo_inicial: 0 });
@@ -85,7 +85,8 @@ test('rendimiento: agregar ítem y cobrar en menos de 150 ms con 2.000 productos
   assert.ok(cobrar < 150, `cobrar tardó ${cobrar} ms`);
 
   const t = performance.now();
-  const balance = await pedir('GET', '/api/balance/semana?fecha=2026-02-10');
+  await autorizar();
+  const balance = await pedir('GET', '/api/balance/semana?fecha=2026-02-10', null, { conToken: true });
   console.log(`Balance semanal con 50.000 ventas: ${(performance.now() - t).toFixed(1)} ms`);
   assert.equal(balance.estado, 200);
 });

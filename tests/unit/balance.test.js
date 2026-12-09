@@ -1,6 +1,13 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearProducto, crearReloj, limpiarTemporales, medio, nuevoContexto } from '../ayudantes/contexto.js';
+import {
+  crearProducto,
+  crearReloj,
+  limpiarTemporales,
+  medio,
+  nuevoContexto,
+  CODIGO_ANULACION,
+} from '../ayudantes/contexto.js';
 import { diaSemana, esFechaValida, inicioSemana, sumarDias } from '../../src/lib/fechas.js';
 
 after(limpiarTemporales);
@@ -61,7 +68,11 @@ test('balance semanal, por día y por rango, con comparación', async () => {
     items: [{ producto_id: carbon.id, cantidad: 1 }],
     pagos: [{ medio_pago_id: ef, monto: 500000 }],
   });
-  await s.ventas.anular(anulada.venta_id, { motivo: 'prueba' }, { autorizado: true });
+  await s.ventas.anular(
+    anulada.venta_id,
+    { motivo: 'prueba', codigo: CODIGO_ANULACION },
+    { autorizado: true },
+  );
   s.proveedores.crearCompra({ proveedor_id: prov.id, total: 3000000 });
   s.proveedores.registrarPago({ proveedor_id: prov.id, monto: 1000000, medio_pago_id: deb });
   s.gastos.crear({ categoria_id: luz.id, monto: 400000, medio_pago_id: ef });

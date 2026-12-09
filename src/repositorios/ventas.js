@@ -12,9 +12,9 @@ export const insertarVenta = (db, v) =>
 export const insertarItem = (db, i) =>
   sql(
     db,
-    `INSERT INTO venta_items (venta_id, producto_id, descripcion, unidad, cantidad, precio_unitario, importe, origen, codigo_leido)
-     VALUES (@venta_id, @producto_id, @descripcion, @unidad, @cantidad, @precio_unitario, @importe, @origen, @codigo_leido)`,
-  ).run(i).lastInsertRowid;
+    `INSERT INTO venta_items (venta_id, producto_id, descripcion, unidad, cantidad, precio_unitario, importe, origen, codigo_leido, alicuota_iva)
+     VALUES (@venta_id, @producto_id, @descripcion, @unidad, @cantidad, @precio_unitario, @importe, @origen, @codigo_leido, @alicuota_iva)`,
+  ).run({ alicuota_iva: null, ...i }).lastInsertRowid;
 
 export const insertarPago = (db, p) =>
   sql(
@@ -99,21 +99,32 @@ export const insertarComprobante = (db, c) =>
   sql(
     db,
     `INSERT INTO comprobantes (venta_id, clase, tipo_comprobante, letra, punto_venta, numero, fecha_emision, importe_total, importe_neto,
-       importe_iva, receptor_tipo_doc, receptor_nro_doc, receptor_nombre, receptor_condicion_iva, estado, simulado, comprobante_asociado_id, creado_en)
+       importe_iva, receptor_tipo_doc, receptor_nro_doc, receptor_nombre, receptor_condicion_iva, estado, simulado, comprobante_asociado_id, creado_en,
+       ambiente, iva_detalle, items_detalle, importe_no_gravado, importe_exento, cliente_id)
      VALUES (@venta_id, @clase, @tipo_comprobante, @letra, @punto_venta, NULL, @fecha_emision, @importe_total, @importe_neto,
-       @importe_iva, @receptor_tipo_doc, @receptor_nro_doc, @receptor_nombre, @receptor_condicion_iva, 'pendiente', 0, @comprobante_asociado_id, @creado_en)`,
-  ).run({ comprobante_asociado_id: null, ...c }).lastInsertRowid;
+       @importe_iva, @receptor_tipo_doc, @receptor_nro_doc, @receptor_nombre, @receptor_condicion_iva, 'pendiente', 0, @comprobante_asociado_id, @creado_en,
+       @ambiente, @iva_detalle, @items_detalle, @importe_no_gravado, @importe_exento, @cliente_id)`,
+  ).run({
+    comprobante_asociado_id: null,
+    ambiente: null,
+    iva_detalle: null,
+    items_detalle: null,
+    importe_no_gravado: 0,
+    importe_exento: 0,
+    cliente_id: null,
+    ...c,
+  }).lastInsertRowid;
 
 export const autorizarComprobante = (db, id, r) =>
   sql(
     db,
     `UPDATE comprobantes SET estado = 'autorizado', numero = @numero, cae = @cae, cae_vencimiento = @cae_vencimiento,
-       qr_datos = @qr_datos, simulado = @simulado, respuesta = @respuesta, error = NULL WHERE id = @id`,
-  ).run({ ...r, id });
+       qr_datos = @qr_datos, simulado = @simulado, respuesta = @respuesta, solicitud = @solicitud, error = NULL WHERE id = @id`,
+  ).run({ solicitud: null, ...r, id });
 
-export const fallarComprobante = (db, id, error) =>
-  sql(db, "UPDATE comprobantes SET estado = 'error', error = ? WHERE id = ?").run(error, id);
-
+/** `estado`: 'rechazado' (ARCA lo rechazó) o 'error' (no se pudo comunicar / error técnico). */
+export const fallarComprobante = (db, id, error, estado = 'error') =>
+  sql(db, 'UPDATE comprobantes SET estado = ?, error = ? WHERE id = ?').run(estado, error, id);
 export const eliminarComprobante = (db, id) => sql(db, 'DELETE FROM comprobantes WHERE id = ?').run(id);
 
 export const comprobantesDeVenta = (db, ventaId) =>
@@ -134,3 +145,46 @@ export const contarPendientesFiscales = (db) =>
   )
     .pluck()
     .get();
+
+// Cambio de método de pago
+export const actualizarPagoMedio = (db, pagoId, p) =>
+  sql(
+    db,
+    'UPDATE venta_pagos SET medio_pago_id = @medio_pago_id, recibido = @recibido, vuelto = @vuelto WHERE id = @id',
+  ).run({
+    ...p,
+    id: pagoId,
+  });
+
+/** Pasa al medio nuevo UN movimiento de caja de la venta (el que corresponde a ese pago). Devuelve los cambios. */
+export const moverMovimientoDeVenta = (db, ventaId, { medio_anterior_id, medio_nuevo_id, monto }) =>
+  sql(
+    db,
+    `UPDATE caja_movimientos SET medio_pago_id = @medio_nuevo_id
+     WHERE id = (SELECT id FROM caja_movimientos WHERE tipo = 'venta' AND referencia_tipo = 'venta'
+       AND referencia_id = @venta_id AND medio_pago_id = @medio_anterior_id AND monto = @monto ORDER BY id LIMIT 1)`,
+  ).run({ venta_id: ventaId, medio_anterior_id, medio_nuevo_id, monto }).changes;
+
+export const insertarCambioPago = (db, c) =>
+  sql(
+    db,
+    `INSERT INTO ventas_cambios_pago (venta_id, venta_pago_id, medio_anterior_id, medio_nuevo_id, monto, fecha, caja_id, terminal)
+     VALUES (@venta_id, @venta_pago_id, @medio_anterior_id, @medio_nuevo_id, @monto, @fecha, @caja_id, @terminal)`,
+  ).run(c).lastInsertRowid;
+
+export const cambiosPago = (db, ventaId) =>
+  sql(
+    db,
+    `SELECT c.*, a.nombre AS medio_anterior, n.nombre AS medio_nuevo FROM ventas_cambios_pago c
+     JOIN medios_pago a ON a.id = c.medio_anterior_id JOIN medios_pago n ON n.id = c.medio_nuevo_id
+     WHERE c.venta_id = ? ORDER BY c.id`,
+  ).all(ventaId);
+/** Alícuota actual de cada producto (para ventas anteriores a la columna licuota_iva de venta_items). */
+export const alicuotasDeProductos = (db, ids) => {
+  const filas = ids.length
+    ? db
+        .prepare(`SELECT id, alicuota_iva FROM productos WHERE id IN (${ids.map(() => '?').join(',')})`)
+        .all(...ids)
+    : [];
+  return new Map(filas.map((f) => [f.id, f.alicuota_iva]));
+};

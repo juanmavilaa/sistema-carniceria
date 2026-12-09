@@ -1,5 +1,68 @@
 # Cambios
 
+## Sin publicar
+
+### Agregado
+
+- **"¿Cómo hago…?" con buscador:** campo "¿Qué querés hacer?" que entiende frases ("cobrar con tarjeta",
+  "me olvidé la clave"), más de 60 respuestas agrupadas por tema, botón "Llevame ahí" que abre la pantalla
+  correspondiente, capturas, sección "Algo salió mal", guía "Tu primer día" con pasos tildables, glosario y
+  atajos. Tecla `/` para volver al buscador.
+
+### Agregado: instructivo de producto nuevo con la balanza iTegra
+
+- "¿Cómo hago…?" explica, en tres partes, cómo agregar un producto nuevo en el sistema, cargarlo en iTegra,
+  transmitirlo a la balanza y comprobar la etiqueta; y cómo cambiar un precio en ambos lados.
+
+### Agregado: facturación electrónica ARCA real
+
+- **Facturación automática de lo que no es efectivo:** toda venta con algún pago que no sea en efectivo se factura
+  sola al cobrar (consumidor final, sin pedir datos). El efectivo no, salvo la casilla "Facturar también las
+  ventas en efectivo". Requiere reiniciar el sistema.
+
+- Conexión completa con ARCA: autenticación (WSAA, firma CMS propia), factura electrónica (WSFEv1), notas de
+  crédito, consulta de comprobantes y QR. Factura C y Nota de crédito C (Monotributo); A y B programadas, sin probar.
+- Envía la condición frente al IVA del receptor (RG 5616) y exige identificar al consumidor final desde $ 10.000.000.
+- El ticket muestra los datos fiscales del emisor, el tipo de comprobante, el receptor, el CAE y el QR (impresión y PDF).
+- Si se corta internet al emitir, no se duplican facturas: se consulta a ARCA antes de emitir otra.
+- Configuración › Facturación: "Probar conexión" (no emite nada), aviso si el certificado no corresponde al ambiente
+  y confirmación antes de activar producción. Pasos en docs/ARCA.md.
+- Se corrigió la conexión con el servidor de producción de ARCA (cifrado antiguo que Node rechazaba).
+
+### Cambiado: gráficos del Balance
+
+- Quedan 4 gráficos pensados para el mostrador: **ventas por día contra la semana (o período) anterior**,
+  **¿a qué hora se vende más?** (destaca la hora pico), **ventas por categoría** (con kilos) y **lo más
+  vendido** (los 8 primeros; la lista completa queda desplegable). Se quitaron "Ventas y gastos por día" y la
+  torta de medios de pago (los medios siguen en la tabla, ahora con porcentaje).
+- El servidor suma `por_hora` y `por_categoria` a `/api/balance/*` (consultas de solo lectura). **Hay que
+  reiniciar el sistema** (`detener.bat` y `iniciar.bat`) para que los datos nuevos aparezcan.
+
+### Cambiado (solo estética)
+
+- Nuevo aspecto de carnicería de barrio en `public/css/carniceria.css` (se carga después de `app.css`): toldo
+  a rayas, menú como pizarra con marco de madera, etiqueta de precio para la pantalla activa, total de la caja
+  como pizarrón de precios, papel de carnicero de fondo y títulos con tipografía de cartel. No cambia ninguna
+  función; para volver al aspecto anterior alcanza con quitar el `<link>` de `public/index.html`.
+
+### Corregido
+
+- `iniciar.bat`: la ruta del log de arranque tenía un carácter de control (`\a` convertido en BEL).
+- `npm run seed` (datos de ejemplo) fallaba al anular ventas porque ahora hace falta el código de anulación, y
+  usaba medios de pago que ya no existen. Ahora usa el código inicial y cobra con Efectivo y Postnet.
+- Configuración › Facturación: los selectores de IVA por categoría no tenían nombre accesible (lectores de
+  pantalla).
+- Mensaje de error de la nota de crédito con doble punto final.
+- `npm run empaquetar` avisa si falta la clave de la licencia, y la guía de instalación explica cómo activar la
+  licencia en la PC del local (sin ella el sistema no arranca).
+
+### Pruebas
+
+- Pruebas unitarias, de integración y E2E actualizadas a la interfaz nueva (anulación con código de barras, PIN
+  para el balance y las cajas anteriores, Mercadería y Proveedores simplificados, sin Stock en el menú, IVA por
+  producto). Nuevas pruebas E2E del código de anulación y de Mercadería. La migración se verificó contra la copia
+  de la base real.
+
 ## 1.1.0 — Optimización y paquete para pendrive
 
 ### Agregado
@@ -65,3 +128,17 @@ Primera versión completa.
 - **Datos de ejemplo** (`npm run seed`) y vuelta a cero (`npm run reset`).
 - **Pruebas:** unitarias, integración, integridad, rendimiento, E2E del día completo, accesibilidad (axe-core)
   y capturas automáticas.
+
+- Se quitó la pantalla de Stock del menú (el comercio no controla stock): atajos Alt+1..7, sin columna ni campos de stock en Productos, sin avisos de stock en Caja. Los datos y stock.js siguen en disco por si se reactiva.
+
+- Medios de pago unificados en Efectivo (no se factura) y Postnet (se factura). Migración 003: los demás medios quedan inactivos, sin borrar historial.
+
+- Mercadería simplificada: se registra proveedor, producto y precio (tabla compras) y se calcula la ganancia (ventas − mercadería − gastos). Proveedores queda como lista. Sin desposte, plantillas ni cuenta corriente en pantalla; los datos siguen en la base.
+
+- Ayuda (¿Cómo hago…?) actualizada: nueva pestaña de rutina diaria, semanal y mensual con tareas tildables y botón Cómo se hace; respuestas al día con Efectivo/Postnet, pago mixto, facturación automática, ticket automático, mercadería simple y nuevos problemas frecuentes.
+
+- Anulación con código de barras rotativo (Configuración › Código de anulación; el código inicial es fijo y se cambia con el PIN del dueño), pantalla Caja › Ventas anuladas con intentos fallidos, y Cambiar método de pago en el detalle de la venta. Migración 004 (solo tablas nuevas: anulacion_codigos, ventas_cambios_pago).
+
+- HUESOS y GRASA pasan a venderse por unidad (antes por kilo). El historial de ventas anteriores conserva su unidad original.
+
+- Facturación como Responsable Inscripto (Factura A y B, notas de crédito A y B total o parcial) lista pero SIN ACTIVAR: el comercio sigue en Monotributo (Factura C). Activación guiada en Configuración › Facturación (respaldo automático, comprobaciones con ARCA y doble confirmación). IVA por producto, clientes para Factura A, tickets A/B con leyendas (Ley 27.618 y 27.743), resumen fiscal en Balance y cierre de caja, Libro IVA Ventas (CSV/Excel), reintento automático de ventas pendientes, CondicionIVAReceptorId tomada de FEParamGetCondicionIvaReceptor. Migración 005. Pruebas: npm test.

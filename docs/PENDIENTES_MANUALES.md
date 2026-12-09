@@ -10,15 +10,16 @@ Todo lo demás está implementado y probado.
 - **Punto de venta** habilitado para facturación electrónica por web services (lo crea el contador).
 - **Certificado digital y clave privada** (homologación para probar; producción para operar). Ver
   [ARCA.md](ARCA.md#cómo-generar-el-certificado-de-homologación-pruebas).
-- **Implementar `FacturadorArca`** (WSAA con firma CMS, `FECompUltimoAutorizado`, `FECAESolicitar`, notas de
-  crédito y QR) y probarlo en homologación. Hoy lanza "no configurado" a propósito.
+- **La conexión con ARCA ya está implementada** (ver [ARCA.md](ARCA.md)). Falta lo que se hace en ARCA: autorizar el
+  certificado para el servicio de Facturación Electrónica (Administrador de Relaciones de Clave Fiscal) y confirmar
+  que el punto de venta esté habilitado para web services. Después, "Probar conexión" y una primera factura real
+  de poco importe, verificando el QR.
 - **Verificar con el contador:**
-  - el **monto desde el cual la Factura B a consumidor final exige identificar al cliente** (en el sistema
-    queda vacío hasta que se cargue: "verificar valor vigente");
-  - las **alícuotas de IVA** (solo Responsable Inscripto). El sistema usa una sola alícuota configurable; si
-    los productos tienen alícuotas distintas (por ejemplo algunas carnes al 10,5 %), hay que agregar la
-    alícuota por producto antes de facturar como RI;
-  - el valor de `CondicionIVAReceptorId` exigido por la normativa vigente.
+  - el monto desde el cual hay que identificar al consumidor final (el sistema usa $ 10.000.000 si no se carga otro);
+  - que el régimen de transparencia fiscal (Ley 27.743) no alcance al Monotributo como emisor;
+  - las **alícuotas de IVA** (solo Responsable Inscripto, facturas A/B sin probar). El sistema usa una sola alícuota
+    configurable; si los productos tienen alícuotas distintas (por ejemplo algunas carnes al 10,5 %), hay que
+    agregar la alícuota por producto antes de facturar como RI.
 - Verificar que los enlaces a la documentación oficial sigan vigentes (cambio de nombre AFIP → ARCA).
 
 ## 2. Balanza Creta

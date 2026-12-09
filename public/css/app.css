@@ -1560,8 +1560,32 @@ dialog.modal::backdrop {
   align-items: center;
 }
 
+.balance-categorias {
+  grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+}
+
 .tabla-compacta td {
   padding: 7px 8px;
+}
+
+.muestra-cat {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 8px;
+  vertical-align: -1px;
+}
+
+.detalle-ranking {
+  margin-top: 10px;
+}
+
+.detalle-ranking summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+  color: var(--acento-tinta);
 }
 
 /* ------------------------------------------------------------------ Ayuda */
@@ -1606,6 +1630,218 @@ dialog.modal::backdrop {
   align-items: center;
 }
 
+.ayuda {
+  max-width: 980px;
+}
+
+.ayuda [hidden] {
+  display: none !important;
+}
+
+.ayuda-pregunta {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.ayuda-buscador {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.ayuda-buscador .entrada {
+  text-align: left;
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+
+.ayuda-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.ayuda-chips-etq {
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+}
+
+.ayuda-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.ayuda-chip svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ayuda-chip:hover {
+  background: var(--acento-suave);
+  border-color: var(--acento-linea);
+}
+
+.ayuda-chip[aria-pressed='true'] {
+  background: var(--acento);
+  border-color: var(--acento);
+  color: var(--acento-texto);
+}
+
+.temas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ayuda-subtitulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.15rem;
+  margin: 22px 0 10px;
+}
+
+.ayuda-conteo {
+  color: var(--texto-suave);
+  margin: 0 0 12px;
+}
+
+.faq-cuerpo {
+  padding-bottom: 12px;
+}
+
+.faq-cuerpo .aviso {
+  margin: 8px 0 12px;
+}
+
+.faq-parte {
+  margin: 14px 0 6px;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--acento-tinta);
+}
+
+.faq-captura {
+  margin: 4px 0 14px;
+}
+
+.faq-captura img {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+}
+
+.faq-captura figcaption {
+  color: var(--texto-tenue);
+  font-size: 0.85rem;
+  margin-top: 4px;
+}
+
+.ayuda-vacio {
+  text-align: center;
+  padding: 24px 12px;
+}
+
+.ayuda-vacio .ayuda-chips {
+  justify-content: center;
+}
+
+.ayuda-contacto {
+  color: var(--texto-suave);
+  margin-top: 18px;
+}
+
+.glosario {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+.glosario-item {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--superficie);
+  padding: 10px 14px;
+}
+
+.glosario dt {
+  font-weight: 700;
+}
+
+.glosario dd {
+  margin: 4px 0 0;
+  color: var(--texto-suave);
+}
+
+.pasos-guia {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.pasos-guia li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--superficie);
+  padding: 14px;
+}
+
+.pasos-guia li.hecho {
+  background: var(--acento-suave);
+}
+
+.pasos-guia li.hecho strong {
+  text-decoration: line-through;
+  color: var(--texto-suave);
+}
+
+.paso-marca input {
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  cursor: pointer;
+}
+
+.paso-texto p {
+  margin: 4px 0 10px;
+}
+
+.lista-simple {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .glosario {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ------------------------------------------------------------------ Impresión (ticket) */
 
 #zona-impresion {
@@ -1617,14 +1853,18 @@ dialog.modal::backdrop {
   font-size: 12px;
   color: #000;
   background: #fff;
-  width: 72mm;
-  padding: 2mm;
+  /* Un poco más angosto que el área imprimible de la térmica (72 mm en papel de 80, 48 mm en papel de 58):
+     así nada se corta del lado derecho aunque la impresora tenga márgenes propios. */
+  width: 66mm;
+  padding: 1.5mm;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .ticket.t58 {
-  width: 48mm;
-  font-size: 10.5px;
+  width: 43mm;
+  padding: 1mm;
+  font-size: 10px;
 }
 
 .ticket .centro {
@@ -1639,7 +1879,19 @@ dialog.modal::backdrop {
 .ticket .fila {
   display: flex;
   justify-content: space-between;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* El texto de la izquierda se parte en renglones si hace falta; el importe de la derecha nunca se corta. */
+.ticket .fila > span:first-child {
+  min-width: 0;
+}
+
+.ticket .fila > span:last-child {
+  flex: none;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .ticket .total {
@@ -1656,8 +1908,9 @@ dialog.modal::backdrop {
 
 .ticket .qr svg,
 .ticket .qr img {
-  width: 30mm;
-  height: 30mm;
+  width: 28mm;
+  height: 28mm;
+  max-width: 100%;
   display: block;
   margin: 4px auto;
 }
@@ -1752,4 +2005,97 @@ dialog.modal::backdrop {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Ayuda › Rutina diaria, semanal y mensual */
+.rutina {
+  margin-bottom: 16px;
+}
+
+.rutina-grupo {
+  margin: 18px 0 8px;
+  font-size: 1rem;
+  color: var(--texto-suave);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rutina-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.rutina-lista li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--superficie);
+  padding: 10px 14px;
+}
+
+.rutina-lista li.hecho {
+  background: var(--acento-suave);
+}
+
+.rutina-lista li.hecho .rutina-texto > span:first-child {
+  text-decoration: line-through;
+  color: var(--texto-suave);
+}
+
+.rutina-texto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+}
+
+.rutina-acciones {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+/* Código de barras de anulación: solo en pantalla, nunca se imprime ni se selecciona. */
+.codigo-anulacion {
+  margin: 14px 0;
+  user-select: none;
+}
+
+.codigo-anulacion-barras {
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  padding: 16px;
+  margin: 12px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.codigo-anulacion-barras svg {
+  max-width: 100%;
+  height: auto;
+}
+
+@media print {
+  .codigo-anulacion {
+    display: none !important;
+  }
+}
+/* Cartel de modo prueba (facturación en homologación o simulada). */
+.banner-prueba {
+  background: #b45309;
+  color: #fff;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 6px 12px;
+  position: sticky;
+  top: 0;
+  z-index: 50;
 }

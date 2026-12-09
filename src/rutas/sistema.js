@@ -1,5 +1,7 @@
 import { createReadStream } from 'node:fs';
-import { objeto, paramsId, texto, textoNulo } from './esquemas.js';
+import { hostname } from 'node:os';
+import { ErrorNegocio } from '../lib/errores.js';
+import { enteroPositivo, fecha, objeto, paramsId, texto, textoNulo } from './esquemas.js';
 
 /** Rutas generales: salud, asistente, PIN, configuración, categorías, medios de pago, balanza, facturación, respaldos. */
 export default async function rutasSistema(app, { ctx, autorizado, exigirPin }) {
@@ -79,6 +81,17 @@ export default async function rutasSistema(app, { ctx, autorizado, exigirPin }) 
   app.get('/configuracion', async () => s.configuracion.obtenerTodo());
   app.put('/configuracion', { schema: { body: { type: 'object', maxProperties: 20 } } }, async (req) => {
     exigirPin(req, 'Cambiar la configuración necesita el PIN del dueño.');
+    // El modo fiscal (Monotributo / Responsable Inscripto) solo cambia con la activación guiada, que hace las comprobaciones y el backup.
+    if (req.body.facturacion) {
+      const actual = s.configuracion.obtener('facturacion');
+      for (const k of ['condicion_fiscal', 'ri_activado_en', 'ri_activado_por']) {
+        if (k in req.body.facturacion && req.body.facturacion[k] !== actual[k])
+          throw new ErrorNegocio(
+            'El modo fiscal se cambia con el botón "Activar Responsable Inscripto" (Configuración › Facturación).',
+            { estado: 409 },
+          );
+      }
+    }
     const resultado = s.configuracion.guardar(req.body);
     s.auditoria.registrar('configuracion_cambiada', { detalle: { claves: Object.keys(req.body) } });
     return resultado;
@@ -165,6 +178,91 @@ export default async function rutasSistema(app, { ctx, autorizado, exigirPin }) 
   app.get('/facturacion/estado', async () => s.facturacion.estado());
   app.get('/facturacion/pendientes', async () => s.facturacion.pendientes());
   app.post('/facturacion/reintentar', async () => s.facturacion.reintentarPendientes());
+  app.post('/facturacion/diagnostico', async () => s.facturacion.diagnostico());
+  app.get('/facturacion/activacion', async (req) => {
+    exigirPin(req, 'Ver las comprobaciones de activación necesita el PIN del dueño.');
+    return s.facturacion.verificarActivacion();
+  });
+  app.post(
+    '/facturacion/activar-ri',
+    { schema: { body: objeto({ confirmacion: texto(60) }, ['confirmacion']) } },
+    async (req) => {
+      exigirPin(req, 'Activar el modo Responsable Inscripto necesita el PIN del dueño.');
+      return s.facturacion.activarRI({ confirmacion: req.body.confirmacion, usuario: hostname() });
+    },
+  );
+  app.get('/ventas/:id/acreditables', { schema: { params: paramsId } }, async (req) =>
+    s.facturacion.itemsAcreditables(req.params.id),
+  );
+  app.post(
+    '/ventas/:id/nota-credito',
+    {
+      schema: {
+        params: paramsId,
+        body: objeto({
+          items: { type: 'array', items: { type: 'integer', minimum: 0 }, minItems: 1, maxItems: 300 },
+        }),
+      },
+    },
+    async (req) => {
+      exigirPin(req, 'Emitir una nota de crédito necesita el PIN del dueño.');
+      const id = await s.facturacion.emitirNotaCredito(req.params.id, { items: req.body?.items ?? null });
+      return { ok: true, comprobante_id: id, venta: s.ventas.obtener(req.params.id) };
+    },
+  );
+  app.get(
+    '/facturacion/libro-iva',
+    {
+      schema: {
+        querystring: objeto({ mes: texto(7), pv: enteroPositivo, formato: { enum: ['json', 'csv'] } }, [
+          'mes',
+        ]),
+      },
+    },
+    async (req, reply) => {
+      const filas = s.fiscal.libroIva({ mes: req.query.mes, puntoVenta: req.query.pv ?? null });
+      if (req.query.formato !== 'csv') return filas;
+      reply
+        .header('content-type', 'text/csv; charset=utf-8')
+        .header('content-disposition', `attachment; filename="libro-iva-ventas-${req.query.mes}.csv"`);
+      return s.fiscal.libroIvaCsv(filas);
+    },
+  );
+  app.get(
+    '/fiscal/resumen',
+    { schema: { querystring: objeto({ desde: fecha, hasta: fecha }, ['desde', 'hasta']) } },
+    async (req) => {
+      exigirPin(req, 'Ver el resumen de facturación necesita el PIN del dueño.');
+      return s.fiscal.resumen(`${req.query.desde} 00:00:00`, `${req.query.hasta} 23:59:60`);
+    },
+  );
+
+  // ------------------------------------------------------------------ Clientes (Factura A)
+  const cuerpoCliente = {
+    cuit: texto(15),
+    razon_social: texto(120),
+    condicion_iva: { enum: ['responsable_inscripto', 'monotributo'] },
+    domicilio: textoNulo(200),
+    email: textoNulo(120),
+  };
+  app.get(
+    '/clientes',
+    { schema: { querystring: objeto({ q: { type: 'string', maxLength: 60 } }) } },
+    async (req) => s.clientes.buscar(req.query.q ?? ''),
+  );
+  app.post(
+    '/clientes',
+    { schema: { body: objeto(cuerpoCliente, ['cuit', 'razon_social', 'condicion_iva']) } },
+    async (req, reply) => {
+      reply.code(201);
+      return s.clientes.crear(req.body);
+    },
+  );
+  app.put(
+    '/clientes/:id',
+    { schema: { params: paramsId, body: objeto({ ...cuerpoCliente, activo: { type: 'boolean' } }) } },
+    async (req) => s.clientes.actualizar(req.params.id, req.body),
+  );
   app.post(
     '/facturacion/archivo',
     {

@@ -7,6 +7,7 @@ import { formatearErrorEsquema } from './rutas/esquemas.js';
 import rutasSistema from './rutas/sistema.js';
 import rutasProductos from './rutas/productos.js';
 import rutasCaja from './rutas/caja.js';
+import rutasAnulacion from './rutas/anulacion.js';
 import rutasCompras from './rutas/compras.js';
 import rutasBalance from './rutas/balance.js';
 
@@ -101,6 +102,7 @@ export async function construirApp(ctx, { logger = false } = {}) {
       await api.register(rutasSistema, opciones);
       await api.register(rutasProductos, opciones);
       await api.register(rutasCaja, opciones);
+      await api.register(rutasAnulacion, opciones);
       await api.register(rutasCompras, opciones);
       await api.register(rutasBalance, opciones);
     },

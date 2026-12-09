@@ -62,8 +62,12 @@ export function crearServicioBalance(ctx) {
       desde,
       hasta,
       totales: t,
+      // Comprobantes emitidos en el período: neto / IVA / total por tipo (las notas de crédito restan).
+      fiscal: ctx.servicios.fiscal.resumen(` 00:00:00`, ` 00:00:00`),
       por_medio: repo.ventasPorMedio(db(), desde, fin),
       por_dia: dias,
+      por_hora: repo.ventasPorHora(db(), desde, fin),
+      por_categoria: repo.ventasPorCategoria(db(), desde, fin),
       gastos_por_categoria: repo.gastosPorCategoria(db(), desde, fin),
       ranking: repo.ranking(db(), desde, fin, 20),
       anuladas: repo.anuladas(db(), desde, fin),

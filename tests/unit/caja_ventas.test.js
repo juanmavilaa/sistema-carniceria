@@ -1,6 +1,12 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearProducto, limpiarTemporales, medio, nuevoContexto } from '../ayudantes/contexto.js';
+import {
+  crearProducto,
+  limpiarTemporales,
+  medio,
+  nuevoContexto,
+  CODIGO_ANULACION,
+} from '../ayudantes/contexto.js';
 
 after(limpiarTemporales);
 
@@ -178,7 +184,7 @@ test('descuento grande requiere PIN', async () => {
   assert.ok(ctx.servicios.auditoria.listar().some((a) => a.accion === 'descuento_autorizado'));
 });
 
-test('stock negativo permitido con aviso visible', async () => {
+test('stock negativo permitido, sin aviso al cobrar (el comercio no usa stock)', async () => {
   const { s, carbon, efectivo } = preparar();
   s.caja.abrir({ fondo_inicial: 0 });
   const r = await s.ventas.cobrar({
@@ -186,7 +192,7 @@ test('stock negativo permitido con aviso visible', async () => {
     pagos: [{ medio_pago_id: efectivo, monto: 3500000 }],
   });
   assert.equal(s.productos.obtener(carbon.id).stock_actual, -2);
-  assert.match(r.advertencias[0], /quedó negativo/);
+  assert.deepEqual(r.advertencias, []);
   assert.equal(s.stock.alertas().negativos, 1);
 });
 
@@ -221,7 +227,7 @@ test('venta suspendida y retomada', async () => {
   assert.equal(s.ventas.suspendidas().length, 0, 'al cobrar se borra la suspendida');
 });
 
-test('anulación con PIN repone stock y revierte la caja', async () => {
+test('anulación con código de barras repone stock y revierte la caja', async () => {
   const { s, asado, efectivo, debito } = preparar();
   const caja = s.caja.abrir({ fondo_inicial: 100000 }).caja;
   const v = await s.ventas.cobrar({
@@ -231,10 +237,27 @@ test('anulación con PIN repone stock y revierte la caja', async () => {
       { medio_pago_id: efectivo, monto: 600000 },
     ],
   });
-  await assert.rejects(s.ventas.anular(v.venta_id, { motivo: 'error' }), (e) => e.codigo === 'PIN_REQUERIDO');
-  await assert.rejects(s.ventas.anular(v.venta_id, { motivo: ' ' }, { autorizado: true }), /motivo/);
-  await assert.rejects(s.ventas.anular(999, { motivo: 'x' }, { autorizado: true }), /No se encontró/);
-  const anulada = await s.ventas.anular(v.venta_id, { motivo: 'Cliente arrepentido' }, { autorizado: true });
+  await assert.rejects(
+    s.ventas.anular(v.venta_id, { motivo: 'error' }),
+    (e) => e.codigo === 'CODIGO_ANULACION_INVALIDO',
+  );
+  await assert.rejects(
+    s.ventas.anular(v.venta_id, { motivo: 'error', codigo: 'OTRO' }, { autorizado: true }),
+    (e) => e.codigo === 'CODIGO_ANULACION_INVALIDO',
+  );
+  await assert.rejects(
+    s.ventas.anular(v.venta_id, { motivo: ' ', codigo: CODIGO_ANULACION }, { autorizado: true }),
+    /motivo/,
+  );
+  await assert.rejects(
+    s.ventas.anular(999, { motivo: 'x', codigo: CODIGO_ANULACION }, { autorizado: true }),
+    /No se encontró/,
+  );
+  const anulada = await s.ventas.anular(
+    v.venta_id,
+    { motivo: 'Cliente arrepentido', codigo: CODIGO_ANULACION },
+    { autorizado: true },
+  );
   assert.equal(anulada.estado, 'anulada');
   assert.equal(s.productos.obtener(asado.id).stock_actual, 10000);
   const res = s.caja.resumen(caja.id);
@@ -243,7 +266,7 @@ test('anulación con PIN repone stock y revierte la caja', async () => {
   assert.equal(res.totales.ventas, 0);
   assert.equal(res.totales.anulaciones, 1000000);
   await assert.rejects(
-    s.ventas.anular(v.venta_id, { motivo: 'x' }, { autorizado: true }),
+    s.ventas.anular(v.venta_id, { motivo: 'x', codigo: CODIGO_ANULACION }, { autorizado: true }),
     /ya estaba anulada/,
   );
   const movs = s.stock.movimientos(asado.id).movimientos.map((m) => m.tipo);
@@ -260,7 +283,7 @@ test('anulación con PIN repone stock y revierte la caja', async () => {
   });
   s.caja.cerrar({ contados: [] });
   await assert.rejects(
-    s.ventas.anular(v2.venta_id, { motivo: 'x' }, { autorizado: true }),
+    s.ventas.anular(v2.venta_id, { motivo: 'x', codigo: CODIGO_ANULACION }, { autorizado: true }),
     (e) => e.codigo === 'CAJA_CERRADA',
   );
 });

@@ -1,7 +1,18 @@
 // Arranque de la aplicación: diseño general, navegación, tema y atajos globales.
 import { estado, recargarEstado, alCambiarEstado } from './estado.js';
-import { alCambiarAutorizacion, get, salirModoDuenio, segundosRestantes, tokenDuenio } from './api.js';
-import { $, abrirModal, hayModalAbierto, html, icono, mostrarError, pintar, refrescarIconos } from './ui.js';
+import { alCambiarAutorizacion, post, salirModoDuenio, segundosRestantes, tokenDuenio } from './api.js';
+import {
+  $,
+  abrirModal,
+  exito,
+  hayModalAbierto,
+  html,
+  icono,
+  mostrarError,
+  pedirDatos,
+  pintar,
+  refrescarIconos,
+} from './ui.js';
 
 const VISTAS = [
   { ruta: 'caja', titulo: 'Caja', icono: 'shopping-cart', atajo: 'Alt+1', modulo: './vistas/caja.js' },
@@ -12,54 +23,40 @@ const VISTAS = [
     atajo: 'Alt+2',
     modulo: './vistas/productos.js',
   },
-  { ruta: 'stock', titulo: 'Stock', icono: 'boxes', atajo: 'Alt+3', modulo: './vistas/stock.js' },
+  // La pantalla de Stock (./vistas/stock.js) ya no está en el menú porque este comercio no controla stock.
   {
     ruta: 'mercaderia',
     titulo: 'Mercadería',
     icono: 'truck',
-    atajo: 'Alt+4',
+    atajo: 'Alt+3',
     modulo: './vistas/mercaderia.js',
   },
   {
     ruta: 'proveedores',
     titulo: 'Proveedores',
     icono: 'handshake',
-    atajo: 'Alt+5',
+    atajo: 'Alt+4',
     modulo: './vistas/proveedores.js',
   },
-  { ruta: 'gastos', titulo: 'Gastos', icono: 'receipt', atajo: 'Alt+6', modulo: './vistas/gastos.js' },
+  { ruta: 'gastos', titulo: 'Gastos', icono: 'receipt', atajo: 'Alt+5', modulo: './vistas/gastos.js' },
   {
     ruta: 'balance',
     titulo: 'Balance',
     icono: 'chart-column',
-    atajo: 'Alt+7',
+    atajo: 'Alt+6',
     modulo: './vistas/balance.js',
   },
   {
     ruta: 'configuracion',
     titulo: 'Configuración',
     icono: 'settings',
-    atajo: 'Alt+8',
+    atajo: 'Alt+7',
     modulo: './vistas/configuracion.js',
   },
   { ruta: 'ayuda', titulo: '¿Cómo hago…?', icono: 'circle-help', atajo: 'F1', modulo: './vistas/ayuda.js' },
 ];
 
 let vistaActual = null;
-let alertasStock = 0;
-
-/** Cantidad de productos con stock bajo o negativo, para la insignia del menú. */
-async function actualizarAlertasStock() {
-  try {
-    const r = await get('/stock/alertas');
-    if (r.cantidad !== alertasStock) {
-      alertasStock = r.cantidad;
-      pintarLateral();
-    }
-  } catch {
-    /* sin conexión: se reintenta en la próxima navegación */
-  }
-}
 let rutaActual = null;
 
 // ------------------------------------------------------------------ Tema y apariencia
@@ -109,6 +106,15 @@ function alternarTema() {
 
 // ------------------------------------------------------------------ Estructura
 
+/** Cartel permanente cuando la facturación NO es real (pruebas o simulada): esos comprobantes no tienen validez fiscal. */
+function bannerPrueba() {
+  const f = estado.configuracion?.facturacion;
+  if (!f || f.modo === 'deshabilitado') return '';
+  if (f.modo === 'simulado' || f.ambiente !== 'produccion')
+    return html`<div class="banner-prueba" role="alert">MODO PRUEBA - SIN VALIDEZ FISCAL</div>`;
+  return '';
+}
+
 function pintarEstructura() {
   pintar(
     $('#raiz'),
@@ -119,6 +125,7 @@ function pintarEstructura() {
         <div class="lateral-pie" id="lateral-pie"></div>
       </aside>
       <div class="principal">
+        ${bannerPrueba()}
         <main id="vista" class="vista" tabindex="-1"></main>
       </div>
     </div>`,
@@ -147,13 +154,7 @@ function pintarLateral() {
           data-ruta="${v.ruta}"
           ${v.ruta === rutaActual ? html`aria-current="page"` : ''}
           title="${v.titulo} (${v.atajo})"
-          >${icono(v.icono)}<span>${v.titulo}</span>${
-            v.ruta === 'stock' && alertasStock
-              ? html`<span class="insignia insignia-aviso" title="Productos con stock bajo o negativo"
-                  >${alertasStock}</span
-                >`
-              : ''
-          }<span class="atajo">${v.atajo}</span></a
+          >${icono(v.icono)}<span>${v.titulo}</span><span class="atajo">${v.atajo}</span></a
         >`,
     ),
   );
@@ -177,12 +178,60 @@ function pintarLateral() {
             </div>`
           : ''
       }
+      <button class="btn btn-fantasma" id="btn-cambiar-pin" style="justify-content: flex-start">
+        ${icono('key-round')} Cambiar PIN
+      </button>
       <button class="btn btn-fantasma" id="btn-tema" style="justify-content: flex-start">
         ${icono(oscuro ? 'sun' : 'moon')} ${oscuro ? 'Tema claro' : 'Tema oscuro'}
       </button>`,
   );
   $('#btn-tema').addEventListener('click', alternarTema);
+  $('#btn-cambiar-pin').addEventListener('click', cambiarPin);
   $('#btn-bloquear')?.addEventListener('click', salirModoDuenio);
+}
+
+/** Cambio de PIN a un toque: se escribe el PIN actual y el nuevo (dos veces). */
+async function cambiarPin() {
+  const d = await pedirDatos({
+    titulo: 'Cambiar el PIN',
+    iconoTitulo: 'key-round',
+    descripcion:
+      'Escribí tu PIN actual y elegí uno nuevo, de 4 a 8 números. Es el mismo que se usa para anular, ver el balance y entrar a Configuración.',
+    campos: [
+      { nombre: 'actual', etiqueta: 'PIN actual', tipo: 'password', inputmode: 'numeric', valor: '' },
+      {
+        nombre: 'nuevo',
+        etiqueta: 'PIN nuevo (4 a 8 números)',
+        tipo: 'password',
+        inputmode: 'numeric',
+        valor: '',
+      },
+      {
+        nombre: 'repetido',
+        etiqueta: 'Repetí el PIN nuevo',
+        tipo: 'password',
+        inputmode: 'numeric',
+        valor: '',
+      },
+    ],
+    textoAceptar: 'Cambiar PIN',
+    validar: (x) =>
+      !/^\d{4,8}$/.test(x.nuevo)
+        ? 'El PIN nuevo tiene que tener entre 4 y 8 números.'
+        : x.nuevo !== x.repetido
+          ? 'Los dos PIN nuevos no coinciden.'
+          : x.nuevo === x.actual
+            ? 'El PIN nuevo tiene que ser distinto del actual.'
+            : null,
+  });
+  if (!d) return;
+  try {
+    await post('/pin/cambiar', { actual: d.actual, nuevo: d.nuevo });
+    salirModoDuenio();
+    exito('PIN cambiado. Desde ahora se usa el nuevo.');
+  } catch (e) {
+    mostrarError(e);
+  }
 }
 
 function formatearRestante() {
@@ -227,7 +276,6 @@ async function cargarRuta() {
     }
   }
   rutaActual = definicion.ruta;
-  actualizarAlertasStock();
   document.title = `${definicion.titulo} · ${estado.configuracion?.comercio?.nombre ?? 'Carnicería'}`;
   pintarLateral();
   const contenedor = $('#vista');
@@ -280,7 +328,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (!estado.asistenteCompletado) return;
-  if (e.altKey && /^Digit[1-8]$/.test(e.code) && !hayModalAbierto()) {
+  if (e.altKey && /^Digit[1-7]$/.test(e.code) && !hayModalAbierto()) {
     e.preventDefault();
     navegar(VISTAS[Number(e.code.slice(5)) - 1].ruta);
     return;

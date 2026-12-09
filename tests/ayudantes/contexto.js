@@ -17,6 +17,9 @@ export function crearReloj(inicio = new Date(2026, 9, 7, 10, 0, 0)) {
   return reloj;
 }
 
+/** Código de barras de anulación inicial (rige hasta que el dueño genere uno nuevo). */
+export const CODIGO_ANULACION = '7798162838854';
+
 const temporales = [];
 const contextos = [];
 

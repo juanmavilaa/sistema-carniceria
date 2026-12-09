@@ -1,0 +1,45 @@
+{
+  "_origen": "Respuesta real de ARCA PRODUCCIÓN (FEParamGet*), consultada en modo lectura el 01/12/2026",
+  "puntosVenta": [
+    { "numero": 2, "emision": "CAE - Monotributo", "bloqueado": false, "baja": null },
+    { "numero": 3, "emision": "CAE - Ri Iva", "bloqueado": false, "baja": null }
+  ],
+  "tiposIva": [
+    { "id": 3, "descripcion": "0%" },
+    { "id": 4, "descripcion": "10.5%" },
+    { "id": 5, "descripcion": "21%" },
+    { "id": 6, "descripcion": "27%" },
+    { "id": 8, "descripcion": "5%" },
+    { "id": 9, "descripcion": "2.5%" }
+  ],
+  "condiciones": {
+    "A": [
+      { "id": 1, "descripcion": "IVA Responsable Inscripto" },
+      { "id": 6, "descripcion": "Responsable Monotributo" },
+      { "id": 13, "descripcion": "Monotributista Social" },
+      { "id": 16, "descripcion": "Monotributo Trabajador Independiente Promovido" }
+    ],
+    "B": [
+      { "id": 4, "descripcion": "IVA Sujeto Exento" },
+      { "id": 5, "descripcion": "Consumidor Final" },
+      { "id": 7, "descripcion": "Sujeto No Categorizado" },
+      { "id": 8, "descripcion": "Proveedor del Exterior" },
+      { "id": 9, "descripcion": "Cliente del Exterior" },
+      { "id": 10, "descripcion": "IVA Liberado – Ley N° 19.640" },
+      { "id": 15, "descripcion": "IVA No Alcanzado" }
+    ],
+    "C": [
+      { "id": 1, "descripcion": "IVA Responsable Inscripto" },
+      { "id": 6, "descripcion": "Responsable Monotributo" },
+      { "id": 13, "descripcion": "Monotributista Social" },
+      { "id": 16, "descripcion": "Monotributo Trabajador Independiente Promovido" },
+      { "id": 4, "descripcion": "IVA Sujeto Exento" },
+      { "id": 7, "descripcion": "Sujeto No Categorizado" },
+      { "id": 8, "descripcion": "Proveedor del Exterior" },
+      { "id": 9, "descripcion": "Cliente del Exterior" },
+      { "id": 10, "descripcion": "IVA Liberado – Ley N° 19.640" },
+      { "id": 15, "descripcion": "IVA No Alcanzado" },
+      { "id": 5, "descripcion": "Consumidor Final" }
+    ]
+  }
+}

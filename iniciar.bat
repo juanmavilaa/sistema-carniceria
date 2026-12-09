@@ -40,6 +40,7 @@ call :responde 30
 if errorlevel 1 (
   echo.
   echo  No se pudo iniciar el sistema.
+  if exist "data\logs\arranque-error.log" type "data\logs\arranque-error.log"
   echo  Revisá el archivo data\logs\arranque-error.log o los logs del día en data\logs.
   echo.
   pause

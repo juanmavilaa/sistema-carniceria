@@ -41,7 +41,9 @@ test('migraciones desde base vacía y arranque con base existente', () => {
     '1',
     'conserva datos',
   );
-  assert.equal(otra.prepare('SELECT COUNT(*) FROM medios_pago').pluck().get(), 5);
+  // Los 5 medios iniciales más Postnet (migración 003); solo Efectivo y Postnet quedan activos.
+  assert.equal(otra.prepare('SELECT COUNT(*) FROM medios_pago').pluck().get(), 6);
+  assert.equal(otra.prepare('SELECT COUNT(*) FROM medios_pago WHERE activo = 1').pluck().get(), 2);
   otra.close();
   // Contexto sobre una base existente
   const ctx = crearContexto({ dataDir: dir, rutaBase: ruta });

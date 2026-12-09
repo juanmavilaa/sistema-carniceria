@@ -110,6 +110,8 @@ export function crearServicioCaja(ctx) {
         gastos: -(porTipo.gasto?.total ?? 0),
         esperado_total: porMedio.reduce((s, m) => s + m.esperado, 0),
       },
+      // Comprobantes emitidos mientras estuvo abierta esta caja (las notas de crédito restan).
+      fiscal: ctx.servicios.fiscal.resumen(caja.abierta_en, caja.cerrada_en ?? '9999-12-31 00:00:00'),
       movimientos: repo.movimientos(db(), cajaId),
       arqueo: caja.estado === 'cerrada' ? repo.arqueos(db(), cajaId) : null,
     };

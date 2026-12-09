@@ -1,6 +1,14 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearProducto, limpiarTemporales, medio, nuevoContexto } from '../ayudantes/contexto.js';
+import {
+  crearProducto,
+  limpiarTemporales,
+  medio,
+  nuevoContexto,
+  CODIGO_ANULACION,
+} from '../ayudantes/contexto.js';
 import {
   Facturador,
   FacturadorArca,
@@ -41,12 +49,19 @@ test('interfaz Facturador e implementaciones', async () => {
   assert.equal((await des.estado()).disponible, false);
   assert.equal(des.nombre, 'Deshabilitado');
 
-  const arca = new FacturadorArca({ cuit: '1', puntoVenta: 1, ambiente: 'homologacion' });
-  assert.equal(arca.nombre, 'ARCA');
-  await assert.rejects(arca.emitirComprobante({}), /no está implementada/);
-  await assert.rejects(arca.emitirNotaCredito({}), /no está implementada/);
-  await assert.rejects(arca.ultimoComprobante(1, 11), /no está implementada/);
-  assert.equal((await arca.estado()).disponible, false);
+  // Sin CUIT válido el facturador de ARCA no intenta conectarse.
+  const arca = new FacturadorArca({
+    cuit: '1',
+    puntoVenta: 1,
+    ambiente: 'homologacion',
+    rutaCertificado: join(tmpdir(), 'cert', 'certificado.crt'),
+    rutaClave: join(tmpdir(), 'cert', 'clave.key'),
+  });
+  assert.match(arca.nombre, /^ARCA/);
+  await assert.rejects(arca.ultimoComprobante(1, 11), /CUIT/);
+  const estadoArca = await arca.estado();
+  assert.equal(estadoArca.disponible, false);
+  assert.match(estadoArca.mensaje, /CUIT/);
 
   const sim = new FacturadorSimulado({ ultimoNumero: () => 41, hoy: () => '2026-10-07' });
   assert.match(sim.nombre, /Simulado/);
@@ -106,7 +121,11 @@ test('con FacturadorSimulado: factura C, numeración, nota de crédito al anular
   assert.equal(v2.venta.comprobantes[0].numero, 2);
 
   // Anulación emite nota de crédito
-  const anulada = await s.ventas.anular(v2.venta_id, { motivo: 'Devolución' }, { autorizado: true });
+  const anulada = await s.ventas.anular(
+    v2.venta_id,
+    { motivo: 'Devolución', codigo: CODIGO_ANULACION },
+    { autorizado: true },
+  );
   const nc = anulada.comprobantes.find((c) => c.clase === 'nota_credito');
   assert.equal(nc.tipo_comprobante, 13);
   assert.equal(nc.numero, 1);
@@ -114,59 +133,7 @@ test('con FacturadorSimulado: factura C, numeración, nota de crédito al anular
   await assert.rejects(s.facturacion.facturarVenta(v2.venta_id), /anulada/);
 });
 
-test('responsable inscripto: factura A con CUIT, B a consumidor final y umbral de identificación', async () => {
-  const { s, cobrar } = await contextoConVenta();
-  s.configuracion.guardar({
-    facturacion: {
-      modo: 'simulado',
-      condicion_fiscal: 'responsable_inscripto',
-      cuit: '30712345671',
-      punto_venta: 1,
-    },
-  });
-  let est = await s.facturacion.estado();
-  assert.ok(est.faltantes.some((f) => /verificar valor vigente/.test(f)));
-  const vA = await cobrar();
-  const fA = await s.facturacion.facturarVenta(vA.venta_id, {
-    tipo_doc: 'CUIT',
-    nro_doc: '30712345671',
-    condicion_iva: 'responsable_inscripto',
-    nombre: 'Restaurante SA',
-  });
-  const cA = fA.venta.comprobantes[0];
-  assert.equal(cA.letra, 'A');
-  assert.equal(cA.importe_neto + cA.importe_iva, cA.importe_total);
-  assert.equal(cA.importe_neto, Math.round((1000000 * 10000) / 12100));
-  const vB = await cobrar();
-  assert.equal((await s.facturacion.facturarVenta(vB.venta_id)).venta.comprobantes[0].letra, 'B');
-
-  s.configuracion.guardar({ facturacion: { umbral_identificacion_b: 1500000 } });
-  est = await s.facturacion.estado();
-  assert.equal(
-    est.faltantes.some((f) => /verificar valor vigente/.test(f)),
-    false,
-  );
-  const grande = await cobrar(2000);
-  await assert.rejects(
-    s.facturacion.facturarVenta(grande.venta_id),
-    (e) => e.codigo === 'RECEPTOR_REQUERIDO',
-  );
-  await assert.rejects(
-    s.facturacion.facturarVenta(grande.venta_id, { tipo_doc: 'DNI', nro_doc: '12' }),
-    /DNI/,
-  );
-  await assert.rejects(
-    s.facturacion.facturarVenta(grande.venta_id, { tipo_doc: 'CUIT', nro_doc: '12' }),
-    /CUIT/,
-  );
-  const ok = await s.facturacion.facturarVenta(grande.venta_id, {
-    tipo_doc: 'DNI',
-    nro_doc: '30123456',
-    nombre: 'Juan',
-  });
-  assert.equal(ok.venta.receptor_nro_doc, '30123456');
-});
-
+// El circuito de Responsable Inscripto (A/B, umbral, notas de crédito) se prueba en tests/integracion/flujo.test.js.
 test('error de comunicación: queda pendiente y se reintenta desde la cola', async () => {
   let fallar = true;
   const fabrica = () => {
@@ -197,12 +164,16 @@ test('error de comunicación: queda pendiente y se reintenta desde la cola', asy
   fallar = true;
   const v2 = await cobrar();
   assert.equal(v2.venta.estado_fiscal, 'error');
-  const an = await s.ventas.anular(v2.venta_id, { motivo: 'x' }, { autorizado: true });
+  const an = await s.ventas.anular(
+    v2.venta_id,
+    { motivo: 'x', codigo: CODIGO_ANULACION },
+    { autorizado: true },
+  );
   assert.equal(an.estado_fiscal, 'no_facturada');
   // Nota de crédito que falla: la venta no se anula
   await assert.rejects(
-    s.ventas.anular(v.venta_id, { motivo: 'x' }, { autorizado: true }),
-    /La venta NO se anuló/,
+    s.ventas.anular(v.venta_id, { motivo: 'x', codigo: CODIGO_ANULACION }, { autorizado: true }),
+    /La venta NO se modificó/,
   );
   assert.equal(s.ventas.obtener(v.venta_id).estado, 'completada');
 });
@@ -213,29 +184,31 @@ test('venta facturada con la facturación deshabilitada después: la anulación 
   const v = await cobrar();
   await s.facturacion.facturarVenta(v.venta_id);
   s.configuracion.guardar({ facturacion: { modo: 'deshabilitado' } });
-  await assert.rejects(s.ventas.anular(v.venta_id, { motivo: 'x' }, { autorizado: true }), /nota de crédito/);
+  await assert.rejects(
+    s.ventas.anular(v.venta_id, { motivo: 'x', codigo: CODIGO_ANULACION }, { autorizado: true }),
+    /nota de crédito/,
+  );
   assert.equal(s.ventas.obtener(v.venta_id).estado, 'completada');
   const r = await s.facturacion.reintentarPendientes();
   assert.equal(r.total, 0);
 });
 
-test('facturar sin punto de venta o en modo ARCA no implementado', async () => {
+test('facturar sin punto de venta o en modo ARCA sin certificado', async () => {
   const { s, cobrar } = await contextoConVenta();
   s.configuracion.guardar({ facturacion: { modo: 'simulado' } });
   const v = await cobrar();
   await assert.rejects(s.facturacion.facturarVenta(v.venta_id), /punto de venta/);
   s.configuracion.guardar({ facturacion: { modo: 'arca', punto_venta: 1 } });
-  await assert.rejects(
-    s.facturacion.facturarVenta(v.venta_id),
-    (e) => e.codigo === 'FACTURACION_NO_CONFIGURADA',
-  );
-  assert.equal(s.ventas.obtener(v.venta_id).estado_fiscal, 'no_facturada');
+  // Sin certificado no se puede emitir: la venta queda pendiente para reintentar.
+  const r = await s.facturacion.facturarVenta(v.venta_id);
+  assert.equal(r.ok, false);
+  assert.equal(s.ventas.obtener(v.venta_id).estado_fiscal, 'error');
   const est = await s.facturacion.estado();
   assert.ok(est.faltantes.includes('Certificado digital'));
-  // reintentar con no configurada corta enseguida
-  s.configuracion.guardar({ facturacion: { modo: 'simulado', punto_venta: 1, facturar_todas: false } });
-  s.configuracion.guardar({ facturacion: { modo: 'arca' } });
-  assert.equal((await s.facturacion.reintentarPendientes()).total, 0);
+  // reintentar sin certificado no factura nada: la venta sigue en la cola
+  const reintento = await s.facturacion.reintentarPendientes();
+  assert.equal(reintento.facturadas, 0);
+  assert.equal(reintento.con_error, reintento.total);
 });
 
 test('carga de certificado y clave (nunca se exponen)', () => {

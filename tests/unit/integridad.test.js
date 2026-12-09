@@ -1,6 +1,12 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearProducto, limpiarTemporales, medio, nuevoContexto } from '../ayudantes/contexto.js';
+import {
+  crearProducto,
+  limpiarTemporales,
+  medio,
+  nuevoContexto,
+  CODIGO_ANULACION,
+} from '../ayudantes/contexto.js';
 
 after(limpiarTemporales);
 
@@ -84,7 +90,7 @@ for (const semilla of [1, 7, 42, 2026]) {
         } else if (op < 0.58 && ventas.length) {
           const id = elegir(ventas);
           if (s.ventas.obtener(id).estado === 'completada')
-            await s.ventas.anular(id, { motivo: 'prueba' }, { autorizado: true });
+            await s.ventas.anular(id, { motivo: 'prueba', codigo: CODIGO_ANULACION }, { autorizado: true });
         } else if (op < 0.64) {
           s.caja.movimientoManual({
             tipo: elegir(['ingreso', 'retiro']),

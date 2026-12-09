@@ -28,43 +28,39 @@ for (const tema of ['claro', 'oscuro']) {
     });
 
     test('pantallas principales', async ({ page }) => {
-      const pantallas = [
-        'caja',
-        'productos',
-        'stock',
-        'mercaderia',
-        'proveedores',
-        'gastos',
-        'balance',
-        'ayuda',
-      ];
+      // Stock ya no está en el menú (este comercio no controla stock).
+      const pantallas = ['caja', 'productos', 'mercaderia', 'proveedores', 'gastos', 'balance', 'ayuda'];
       for (const p of pantallas) {
         await page.goto(`${BASE}/#/${p}`);
+        // El balance pide el PIN del dueño.
+        if (p === 'balance') await ingresarPin(page);
         await expect(page.locator('#vista .encabezado')).toBeVisible();
         await page.waitForTimeout(400);
         await analizar(page, p);
       }
     });
 
-    test('pestañas de caja, mercadería y proveedores', async ({ page }) => {
+    test('pestañas de caja y ganancia en mercadería', async ({ page }) => {
       await page.goto(`${BASE}/#/caja`);
-      for (const pestania of ['Ventas del día', 'Pendientes de facturar', 'Cajas anteriores']) {
+      for (const pestania of ['Ventas del día', 'Ventas anuladas', 'Pendientes de facturar']) {
         await page.getByRole('tab', { name: pestania }).click();
         await page.waitForTimeout(300);
         await analizar(page, `caja › ${pestania}`);
       }
+      // Las cajas anteriores piden el PIN del dueño.
+      await page.getByRole('tab', { name: 'Cajas anteriores' }).click();
+      await ingresarPin(page);
+      await page.waitForTimeout(300);
+      await analizar(page, 'caja › Cajas anteriores');
       await page.goto(`${BASE}/#/mercaderia`);
-      for (const pestania of ['Desposte', 'Plantillas de desposte', 'Historial']) {
-        await page.getByRole('tab', { name: pestania, exact: true }).click();
-        await page.waitForTimeout(300);
-        await analizar(page, `mercadería › ${pestania}`);
+      // Si el PIN sigue vigente (5 minutos), la ganancia ya se ve.
+      await expect(page.locator('#ver-ganancia, .kpi').first()).toBeVisible();
+      if (await page.locator('#ver-ganancia').isVisible()) {
+        await page.locator('#ver-ganancia').click();
+        await ingresarPin(page);
       }
-      await page.goto(`${BASE}/#/proveedores`);
-      for (const pestania of ['Compras', 'Pagos', 'Deudas']) {
-        await page.getByRole('tab', { name: pestania, exact: true }).click();
-        await page.waitForTimeout(300);
-        await analizar(page, `proveedores › ${pestania}`);
-      }
+      await expect(page.locator('.kpi', { hasText: 'Ganancia estimada' })).toBeVisible();
+      await analizar(page, 'mercadería con ganancia');
     });
 
     test('ventanas de la caja', async ({ page }) => {
@@ -128,7 +124,7 @@ for (const tema of ['claro', 'oscuro']) {
       await analizar(page, 'probar etiqueta');
     });
 
-    test('formularios de productos y proveedores', async ({ page }) => {
+    test('formularios de productos, proveedores y mercadería', async ({ page }) => {
       await page.goto(`${BASE}/#/productos`);
       await page.locator('#nuevo').click();
       await analizar(page, 'nuevo producto');
@@ -140,8 +136,13 @@ for (const tema of ['claro', 'oscuro']) {
       await analizar(page, 'importar productos');
       await page.keyboard.press('Escape');
       await page.goto(`${BASE}/#/proveedores`);
-      await page.locator('#pago').click();
-      await analizar(page, 'pago a proveedor');
+      await page.locator('#nuevo').click();
+      await analizar(page, 'nuevo proveedor');
+      await page.keyboard.press('Escape');
+      await page.goto(`${BASE}/#/mercaderia`);
+      await page.locator('#nueva').click();
+      await expect(page.locator('#mc-producto')).toBeVisible();
+      await analizar(page, 'registrar mercadería');
       await page.keyboard.press('Escape');
     });
 

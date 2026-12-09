@@ -65,7 +65,8 @@ if (!s.asistente.completado()) {
       cuit: '20-28765432-5',
     },
     pin: '1234',
-    medios_pago: ['debito', 'credito', 'transferencia', 'qr'],
+    // Como en el local real: efectivo y Postnet (tarjetas, QR y transferencias pasan por el Postnet).
+    medios_pago: ['postnet'],
     categorias_producto: ['Vacuno', 'Cerdo', 'Pollo', 'Achuras', 'Embutidos', 'Almacén'],
     categorias_gasto: [
       'Alquiler',
@@ -89,8 +90,11 @@ const porNombre = (n) => productos.find((p) => p.nombre === n);
 const proveedores = s.proveedores.listar();
 const prov = (rubro) => proveedores.find((p) => p.rubro === rubro) ?? proveedores[0];
 const plantilla = (n) => s.mercaderia.listarPlantillas().find((p) => p.nombre === n);
+// Código de barras de anulación que trae el sistema hasta que el dueño genere uno propio.
+const CODIGO_ANULACION_INICIAL = '7798162838854';
 const medios = s.mediosPago.listar({ soloActivos: true });
-const medio = (c) => medios.find((m) => m.codigo === c);
+// Todo lo que no es efectivo se cobra y paga por Postnet.
+const medio = (c) => medios.find((m) => m.codigo === c) ?? medios.find((m) => m.codigo === 'postnet');
 const catGasto = (n) => s.categorias.listar('gasto').find((c) => c.nombre === n);
 
 // Popularidad de cada producto (peso relativo) y cantidades típicas.
@@ -263,7 +267,10 @@ for (let d = new Date(inicio); d <= hoy; d.setDate(d.getDate() + 1)) {
     fijar(dia, 13, 30);
     await s.ventas.anular(
       elegir(ventasDia),
-      { motivo: elegir(['Error de carga', 'El cliente se arrepintió', 'Cobro duplicado']) },
+      {
+        motivo: elegir(['Error de carga', 'El cliente se arrepintió', 'Cobro duplicado']),
+        codigo: CODIGO_ANULACION_INICIAL,
+      },
       { autorizado: true },
     );
     anuladas += 1;

@@ -81,7 +81,7 @@ for (const tema of ['claro', 'oscuro']) {
 
       for (const [numero, ruta] of [
         ['05', 'productos'],
-        ['06', 'stock'],
+        ['06', 'mercaderia'],
         ['08', 'proveedores'],
         ['09', 'gastos'],
         ['12', 'ayuda'],
@@ -91,27 +91,30 @@ for (const tema of ['claro', 'oscuro']) {
         await capturar(numero, ruta);
       }
 
-      // Mercadería: desposte calculado
+      // Mercadería: registrar lo que trajo un proveedor
       await page.goto(`${BASE}/#/mercaderia`);
-      await page.getByRole('tab', { name: 'Desposte', exact: true }).click();
-      await page.locator('#dp-plantilla').selectOption({ label: 'Media res' });
-      await page.locator('#dp-peso').fill('112,5');
-      await page.locator('#dp-costo').fill('780000');
-      await page.getByRole('button', { name: 'Calcular cortes' }).click();
-      await expect(page.locator('#dp-resultado tbody tr').first()).toBeVisible();
-      await capturar('07', 'mercaderia-desposte');
+      await page.locator('#nueva').click();
+      await page.locator('#mc-producto').fill('Media res');
+      await page.locator('#mc-total').fill('780000');
+      await capturar('07', 'mercaderia-registrar');
+      await page.keyboard.press('Escape');
 
       // Balance semanal con gráficos
       await page.goto(`${BASE}/#/balance`);
+      await ingresarPin(page);
       await page.locator('#b-ant').click();
-      await expect(page.locator('canvas#g-dias')).toBeVisible();
+      await expect(page.locator('canvas#g-horas')).toBeVisible();
       await page.waitForTimeout(500);
       await capturar('10', 'balance');
 
       // Configuración: balanza con "Probar etiqueta"
       await page.goto(`${BASE}/#/configuracion`);
-      await page.locator('#desbloquear').click();
-      await ingresarPin(page);
+      // El PIN del balance sigue vigente, así que la configuración puede abrirse sin pedirlo otra vez.
+      await expect(page.locator('#desbloquear, .config-nav').first()).toBeVisible();
+      if (await page.locator('#desbloquear').isVisible()) {
+        await page.locator('#desbloquear').click();
+        await ingresarPin(page);
+      }
       await page.locator('[data-sec="balanza"]').click();
       await page.locator('#b-codigo').fill('2000001012345');
       await page.locator('#b-codigo').press('Enter');

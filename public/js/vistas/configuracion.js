@@ -3,6 +3,7 @@
 import { api, del, exigirDuenio, get, post, put, salirModoDuenio, tokenDuenio } from '../api.js';
 import { estado, recargarEstado } from '../estado.js';
 import { htmlTicket } from '../ticket.js';
+import { code128Svg } from '../code128.js';
 import {
   $,
   $$,
@@ -35,6 +36,7 @@ const SECCIONES = [
   ['balanza', 'Balanza', 'scale'],
   ['facturacion', 'Facturación', 'file-text'],
   ['respaldos', 'Respaldos', 'database'],
+  ['anulacion', 'Código de anulación', 'scan-barcode'],
   ['seguridad', 'Seguridad', 'shield'],
 ];
 
@@ -323,7 +325,9 @@ export async function montar(contenedor) {
         tarjeta(
           'Medios de pago',
           html`<p class="descripcion">
-              Los medios desactivados no aparecen al cobrar. El efectivo no se puede desactivar.
+              Se cobra de dos maneras: <strong>Efectivo</strong> (no se factura) y <strong>Postnet</strong>
+              (tarjeta, QR y transferencia: se factura siempre). Los medios anteriores quedan guardados en el
+              historial.
             </p>
             <div class="tabla-envoltura">
               <table class="tabla">
@@ -335,43 +339,27 @@ export async function montar(contenedor) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${estado.medios.map(
-                    (m) =>
-                      html`<tr>
-                        <td><strong>${m.nombre}</strong></td>
-                        <td>
-                          ${m.activo ? html`<span class="insignia insignia-exito">Activo</span>` : html`<span class="insignia">Inactivo</span>`}
-                        </td>
-                        <td class="acciones-fila">
-                          <button class="btn btn-chico" data-renombrar="${m.id}">
-                            ${icono('pencil')} Renombrar
-                          </button>
-                          ${m.es_efectivo ? '' : html`<button class="btn btn-chico" data-alternar="${m.id}" data-activo="${m.activo}">${m.activo ? 'Desactivar' : 'Activar'}</button>`}
-                        </td>
-                      </tr>`,
-                  )}
+                  ${estado.medios
+                    .filter((m) => m.activo)
+                    .map(
+                      (m) =>
+                        html`<tr>
+                          <td><strong>${m.nombre}</strong></td>
+                          <td>
+                            ${m.activo ? html`<span class="insignia insignia-exito">Activo</span>` : html`<span class="insignia">Inactivo</span>`}
+                          </td>
+                          <td class="acciones-fila">
+                            <button class="btn btn-chico" data-renombrar="${m.id}">
+                              ${icono('pencil')} Renombrar
+                            </button>
+                          </td>
+                        </tr>`,
+                    )}
                 </tbody>
               </table>
             </div>`,
-          html`<button class="btn btn-primario" id="m-nuevo">${icono('plus')} Agregar medio de pago</button>`,
         ),
       );
-      $('#m-nuevo', sec).addEventListener('click', async () => {
-        const d = await pedirDatos({
-          titulo: 'Nuevo medio de pago',
-          iconoTitulo: 'credit-card',
-          campos: [{ nombre: 'nombre', etiqueta: 'Nombre', valor: '' }],
-          validar: (x) => (!x.nombre.trim() ? 'Escribí el nombre.' : null),
-        });
-        if (!d) return;
-        try {
-          await post('/medios-pago', { nombre: d.nombre.trim() });
-          await recargarEstado();
-          render();
-        } catch (e) {
-          mostrarError(e);
-        }
-      });
       $$('[data-renombrar]', sec).forEach((b) =>
         b.addEventListener('click', async () => {
           const m = estado.medios.find((x) => x.id === Number(b.dataset.renombrar));
@@ -865,9 +853,7 @@ export async function montar(contenedor) {
               >
               <div>${est.mensaje}</div>
               ${est.faltantes.length ? html`<div>Falta: ${est.faltantes.join(' · ')}</div>` : ''}
-              <div class="ayuda-campo">
-                La conexión real con ARCA (WSAA/WSFEv1) todavía no está implementada: ver docs/ARCA.md.
-              </div>
+              ${(est.advertencias ?? []).map((a) => html`<div><strong>${a}</strong></div>`)}
             </div>
           </div>
           ${tarjeta(
@@ -884,13 +870,14 @@ export async function montar(contenedor) {
                       Simulada (pruebas, sin validez)
                     </option>
                     <option value="arca" ${f.modo === 'arca' ? crudo('selected') : ''}>
-                      ARCA (pendiente)
+                      ARCA (factura electrónica real)
                     </option>
                   </select>
                 </div>
                 <div class="campo">
-                  <label for="f-cond">Condición fiscal</label
-                  ><select id="f-cond" class="entrada">
+                  <label for="f-cond"
+                    >Condición fiscal (se cambia con el botón de activación, más abajo)</label
+                  ><select id="f-cond" class="entrada" disabled>
                     <option
                       value="monotributo"
                       ${f.condicion_fiscal === 'monotributo' ? crudo('selected') : ''}
@@ -927,8 +914,16 @@ export async function montar(contenedor) {
                   ><input id="f-razon" class="entrada" value="${f.razon_social}" />
                 </div>
                 <div class="campo">
-                  <label for="f-pv">Punto de venta</label
+                  <label for="f-pv">PV Monotributo (Factura C)</label
                   ><input id="f-pv" class="entrada" inputmode="numeric" value="${f.punto_venta ?? ''}" />
+                </div>
+                <div class="campo">
+                  <label for="f-pvri">PV Responsable Inscripto (A y B)</label
+                  ><input id="f-pvri" class="entrada" inputmode="numeric" value="${f.punto_venta_ri ?? ''}" />
+                </div>
+                <div class="campo">
+                  <label for="f-ridesde">Responsable Inscripto desde</label
+                  ><input id="f-ridesde" type="date" class="entrada" value="${f.ri_desde ?? ''}" />
                 </div>
               </div>
               <div class="fila-campos">
@@ -956,22 +951,28 @@ export async function montar(contenedor) {
                   />
                 </div>
                 <div class="campo">
-                  <label for="f-umbral">Factura B: identificar al cliente desde ($)</label
+                  <label for="f-umbral">Facturas B y C: identificar al cliente desde ($)</label
                   ><input
                     id="f-umbral"
                     class="entrada entrada-numero"
                     inputmode="decimal"
                     value="${f.umbral_identificacion_b != null ? pesosEditable(f.umbral_identificacion_b) : ''}"
-                    placeholder="Verificar valor vigente"
+                    placeholder="10.000.000 (vigente)"
                   />
                   <span class="ayuda-campo"
-                    >Verificar el valor vigente con el contador: cambia por normativa.</span
+                    >Vacío = $ 10.000.000, el monto vigente según ARCA (RG 5700/2025). Confirmalo con tu
+                    contador: cambia por normativa.</span
                   >
                 </div>
               </div>
               <label class="casilla"
                 ><input type="checkbox" id="f-todas" ${f.facturar_todas ? crudo('checked') : ''} /> Facturar
-                todas las ventas automáticamente</label
+                también las ventas en efectivo</label
+              >
+              <span class="ayuda-campo"
+                >Las ventas con tarjeta, transferencia, QR u otro medio que no sea efectivo se facturan
+                siempre solas, sin pedir datos. Las de efectivo solo se facturan si tildás esta opción (o a
+                mano desde "Ventas del día").</span
               >
             </div>`,
             html`<button class="btn btn-primario" id="f-guardar">${icono('save')} Guardar</button>`,
@@ -998,8 +999,270 @@ export async function montar(contenedor) {
                   >
                 </div>
               </div>`,
+          )}
+          ${tarjeta(
+            'Probar la conexión con ARCA',
+            html`<p class="descripcion">
+                Verifica el certificado, el punto de venta y los comprobantes habilitados. No emite ninguna
+                factura. Primero elegí el modo "ARCA" y guardá.
+              </p>
+              <div id="f-prueba"></div>`,
+            html`<button class="btn" id="f-probar">${icono('refresh-cw')} Probar conexión</button>`,
+          )}
+          ${tarjeta(
+            'Responsable Inscripto (Factura A y B)',
+            f.condicion_fiscal === 'responsable_inscripto'
+              ? html`<div class="aviso aviso-exito">
+                  ${icono('circle-check')}
+                  <div>
+                    <strong>Activado.</strong> Se emiten Facturas A y B por el punto de venta
+                    ${f.punto_venta_ri}.
+                    ${f.ri_activado_en ? `Activado el ${f.ri_activado_en} desde ${f.ri_activado_por ?? 'este equipo'}.` : ''}
+                    Las Facturas C anteriores siguen visibles y se pueden reimprimir.
+                  </div>
+                </div>`
+              : html`<p class="descripcion">
+                    Hoy el comercio factura como Monotributista (Factura C). Cuando ARCA te dé de alta como
+                    Responsable Inscripto, activalo desde acá: el sistema revisa todo, hace un respaldo y
+                    desde ese momento emite Facturas A y B por el punto de venta nuevo, y nunca más C.
+                  </p>
+                  <div id="f-activacion"></div>`,
+            f.condicion_fiscal === 'responsable_inscripto'
+              ? ''
+              : html`<button class="btn" id="f-revisar-ri">
+                  ${icono('list')} Revisar si está todo listo
+                </button>`,
+          )}
+          ${tarjeta(
+            'IVA de los productos',
+            html`<p class="descripcion">
+                Cada producto tiene su alícuota de IVA. Los precios cargados son finales (ya incluyen el IVA):
+                el sistema calcula el neto y el IVA sin cambiar lo que se cobra. Hoy todo está en 10,5 % "sin
+                confirmar". Elegí la alícuota de cada categoría y confirmala.
+              </p>
+              <div id="f-iva-cat"></div>`,
+          )}
+          ${tarjeta(
+            'Libro IVA Ventas',
+            html`<div class="fila-campos">
+                <div class="campo">
+                  <label for="f-libro-mes">Mes</label
+                  ><input id="f-libro-mes" type="month" class="entrada" value="${estado.hoy.slice(0, 7)}" />
+                </div>
+                <div class="campo">
+                  <label for="f-libro-pv">Punto de venta (vacío = todos)</label
+                  ><input id="f-libro-pv" class="entrada" inputmode="numeric" />
+                </div>
+              </div>
+              <p class="descripcion">
+                Solo incluye comprobantes con validez fiscal (sin homologación ni simulados); las notas de
+                crédito restan.
+              </p>`,
+            html`<button class="btn" id="f-libro-csv">${icono('file-down')} CSV</button>
+              <button class="btn" id="f-libro-xlsx">${icono('file-spreadsheet')} Excel</button>`,
           )}`,
       );
+      // ---- IVA por categoría
+      const OPCIONES_IVA = [
+        [4, '10,5 %'],
+        [5, '21 %'],
+        [3, '0 %'],
+        [6, '27 %'],
+        [8, '5 %'],
+        [9, '2,5 %'],
+        [2, 'Exento'],
+        [1, 'No gravado'],
+      ];
+      async function pintarIva() {
+        const filas = await get('/productos/iva/resumen');
+        pintar(
+          $('#f-iva-cat', sec),
+          html`<div class="tabla-envoltura">
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Categoría</th>
+                  <th class="num">Productos</th>
+                  <th class="num">Confirmados</th>
+                  <th>Alícuota</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filas.map(
+                  (c) =>
+                    html`<tr>
+                      <td>${c.categoria}</td>
+                      <td class="num">${c.productos}</td>
+                      <td class="num">
+                        ${c.confirmados === c.productos ? html`<span class="insignia insignia-exito">Todos</span>` : `${c.confirmados} de ${c.productos}`}
+                      </td>
+                      <td>
+                        <select
+                          class="entrada"
+                          data-iva-sel="${c.categoria_id ?? ''}"
+                          aria-label="Alícuota de IVA de ${c.categoria}"
+                        >
+                          ${OPCIONES_IVA.map(([id, n]) => html`<option value="${id}" ${id === c.alicuota_min ? crudo('selected') : ''}>${n}</option>`)}
+                        </select>
+                      </td>
+                      <td>
+                        <button class="btn btn-chico" data-iva-ok="${c.categoria_id ?? ''}">
+                          ${icono('check')} Confirmar
+                        </button>
+                      </td>
+                    </tr>`,
+                )}
+              </tbody>
+            </table>
+          </div>`,
+        );
+        $$('[data-iva-ok]', sec).forEach((b) =>
+          b.addEventListener('click', async () => {
+            const cat = b.dataset.ivaOk === '' ? null : Number(b.dataset.ivaOk);
+            const sel = $(`[data-iva-sel="${b.dataset.ivaOk}"]`, sec);
+            try {
+              const r = await post('/productos/iva/categoria', {
+                categoria_id: cat,
+                alicuota_iva: Number(sel.value),
+              });
+              exito(`${r.productos} producto(s) confirmados.`);
+              await pintarIva();
+            } catch (e) {
+              mostrarError(e);
+            }
+          }),
+        );
+      }
+      pintarIva().catch(mostrarError);
+      // ---- Libro IVA Ventas
+      const consultaLibro = () => {
+        const mes = $('#f-libro-mes', sec).value;
+        const pv = $('#f-libro-pv', sec).value.trim();
+        return `/facturacion/libro-iva?mes=${mes}${pv ? `&pv=${Number(pv)}` : ''}`;
+      };
+      $('#f-libro-csv', sec).addEventListener('click', async () => {
+        try {
+          descargarBlob(
+            await api('GET', `${consultaLibro()}&formato=csv`, undefined, { binario: true }),
+            `libro-iva-ventas-${$('#f-libro-mes', sec).value}.csv`,
+          );
+        } catch (e) {
+          mostrarError(e);
+        }
+      });
+      $('#f-libro-xlsx', sec).addEventListener('click', async () => {
+        try {
+          const filas = await get(consultaLibro());
+          if (!filas.length) return error('No hay comprobantes en ese período.');
+          const { exportarExcel } = await import('../exportar.js');
+          await exportarExcel(`libro-iva-ventas-${$('#f-libro-mes', sec).value}.xlsx`, [
+            {
+              nombre: 'Libro IVA Ventas',
+              filas: filas.map((x) =>
+                Object.fromEntries(
+                  Object.entries(x).map(([k, v]) => [
+                    k,
+                    /^(neto_|iva_|exento|no_gravado|total)/.test(k) ? v / 100 : v,
+                  ]),
+                ),
+              ),
+            },
+          ]);
+        } catch (e) {
+          mostrarError(e);
+        }
+      });
+      // ---- Activación del modo Responsable Inscripto
+      $('#f-revisar-ri', sec)?.addEventListener('click', async (e) => {
+        const boton = e.currentTarget;
+        boton.disabled = true;
+        pintar($('#f-activacion', sec), html`<p class="descripcion">Revisando con ARCA…</p>`);
+        try {
+          const v = await get('/facturacion/activacion');
+          pintar(
+            $('#f-activacion', sec),
+            html`<ul class="lista-simple">
+                ${v.items.map(
+                  (i) =>
+                    html`<li>
+                      ${icono(i.ok ? 'check' : i.bloqueante ? 'x' : 'triangle-alert')}
+                      <strong>${i.titulo}.</strong> ${i.detalle}${i.bloqueante ? '' : ' (aviso)'}
+                    </li>`,
+                )}
+              </ul>
+              ${
+                v.listo
+                  ? html`<button class="btn btn-peligro" id="f-activar-ri">
+                      ${icono('file-text')} Activar Responsable Inscripto
+                    </button>`
+                  : html`<div class="aviso aviso-aviso">
+                      ${icono('triangle-alert')}
+                      <div>Resolvé lo marcado con ✗ para poder activar.</div>
+                    </div>`
+              }`,
+          );
+          $('#f-activar-ri', sec)?.addEventListener('click', async () => {
+            const uno = await confirmar(
+              'Desde ahora el comercio factura como RESPONSABLE INSCRIPTO: Facturas A y B por el punto de venta nuevo y nunca más Factura C. Antes se hace un respaldo automático. ¿Seguís?',
+              { titulo: 'Activar Responsable Inscripto', peligro: true, textoSi: 'Seguir' },
+            );
+            if (!uno) return;
+            const dos = await pedirDatos({
+              titulo: 'Confirmación final',
+              iconoTitulo: 'shield',
+              descripcion: 'Para confirmar, escribí exactamente: ACTIVAR RESPONSABLE INSCRIPTO',
+              campos: [{ nombre: 'texto', etiqueta: 'Confirmación', valor: '' }],
+              textoAceptar: 'Activar ahora',
+              validar: (x) =>
+                x.texto.trim() !== 'ACTIVAR RESPONSABLE INSCRIPTO' ? 'El texto no coincide.' : null,
+            });
+            if (!dos) return;
+            try {
+              await post('/facturacion/activar-ri', { confirmacion: dos.texto.trim() });
+              await recargarEstado();
+              exito('Listo: el comercio factura como Responsable Inscripto.');
+              render();
+            } catch (err) {
+              mostrarError(err);
+            }
+          });
+        } catch (err) {
+          pintar($('#f-activacion', sec), '');
+          mostrarError(err);
+        } finally {
+          boton.disabled = false;
+        }
+      });
+      $('#f-probar', sec).addEventListener('click', async (e) => {
+        const boton = e.currentTarget;
+        boton.disabled = true;
+        pintar($('#f-prueba', sec), html`<p class="descripcion">Conectando con ARCA…</p>`);
+        try {
+          const r = await post('/facturacion/diagnostico');
+          pintar(
+            $('#f-prueba', sec),
+            html`<div class="aviso ${r.ok ? 'aviso-exito' : 'aviso-aviso'}">
+                ${icono(r.ok ? 'circle-check' : 'triangle-alert')}
+                <div>
+                  <strong>${r.ok ? 'Todo listo para facturar' : 'Hay pasos pendientes'}</strong> (ambiente
+                  ${r.ambiente === 'produccion' ? 'producción' : 'homologación'})
+                </div>
+              </div>
+              <ul class="lista-simple">
+                ${r.pasos.map(
+                  (p) =>
+                    html`<li>${icono(p.ok ? 'check' : 'x')} <strong>${p.paso}.</strong> ${p.detalle}</li>`,
+                )}
+              </ul>`,
+          );
+        } catch (err) {
+          pintar($('#f-prueba', sec), '');
+          mostrarError(err);
+        } finally {
+          boton.disabled = false;
+        }
+      });
       $('#f-guardar', sec).addEventListener('click', async () => {
         const umbralTexto = $('#f-umbral', sec).value.trim();
         const umbral = umbralTexto ? parsearPesos(umbralTexto) : null;
@@ -1016,6 +1279,16 @@ export async function montar(contenedor) {
         )
           return;
         if (
+          $('#f-modo', sec).value === 'arca' &&
+          $('#f-amb', sec).value === 'produccion' &&
+          (f.modo !== 'arca' || f.ambiente !== 'produccion') &&
+          !(await confirmar(
+            'Con el ambiente Producción cada factura que se emita es REAL, tiene validez fiscal y queda informada a ARCA. Solo se corrige con una nota de crédito. ¿Activarlo?',
+            { titulo: 'Facturación real', textoSi: 'Activar' },
+          ))
+        )
+          return;
+        if (
           await guardar({
             facturacion: {
               modo: $('#f-modo', sec).value,
@@ -1024,6 +1297,8 @@ export async function montar(contenedor) {
               cuit: $('#f-cuit', sec).value.replace(/\D/g, ''),
               razon_social: $('#f-razon', sec).value,
               punto_venta: pv ? Number(pv) : null,
+              punto_venta_ri: $('#f-pvri', sec).value.trim() ? Number($('#f-pvri', sec).value.trim()) : null,
+              ri_desde: $('#f-ridesde', sec).value,
               domicilio: $('#f-dom', sec).value,
               ingresos_brutos: $('#f-iibb', sec).value,
               inicio_actividades: $('#f-inicio', sec).value,
@@ -1201,6 +1476,103 @@ export async function montar(contenedor) {
         try {
           await api('POST', '/respaldos/restaurar-archivo', await archivo.arrayBuffer());
           await restaurado();
+        } catch (err) {
+          mostrarError(err);
+        }
+      });
+    },
+
+    // ---------------------------------------------------------------- Código de barras de anulación
+    // Generar uno nuevo pide el PIN actual del dueño en el momento. El código nuevo solo se muestra al generarlo.
+    async anulacion(sec) {
+      const d = await get('/anulacion/detalle');
+      pintar(
+        sec,
+        html`${tarjeta(
+          'Código de barras para anular ventas',
+          html`<p class="descripcion">
+              Para anular una venta hay que escanear el código de barras vigente. Para cambiarlo, tocá el
+              botón e ingresá tu PIN de 4 dígitos: el código anterior deja de funcionar al instante. Conviene
+              cambiarlo una vez por mes o si sospechás que se filtró. El código nuevo no se puede imprimir ni
+              descargar: sacale una foto con el celular.
+            </p>
+            ${
+              d.activo
+                ? html`<div class="total-linea">
+                    <span>Código vigente desde</span><strong>${fechaHora(d.activo.creado_en)}</strong>
+                  </div>`
+                : ''
+            }
+            ${
+              d.aviso_antiguo
+                ? html`<div class="aviso aviso-aviso">
+                    ${icono('triangle-alert')}
+                    <div>Este código tiene más de 30 días. Conviene generar uno nuevo.</div>
+                  </div>`
+                : ''
+            }
+            <div id="a-codigo"></div>`,
+          html`<button class="btn btn-primario" id="a-generar">
+            ${icono('scan-barcode')} Generar nuevo código de barras
+          </button>`,
+        )}
+        ${tarjeta(
+          'Códigos generados',
+          d.historial.length
+            ? html`<div class="tabla-envoltura">
+                <table class="tabla">
+                  <thead>
+                    <tr>
+                      <th>Generado</th>
+                      <th>Estado</th>
+                      <th>Revocado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${d.historial.map(
+                      (h) =>
+                        html`<tr>
+                          <td>${fechaHora(h.creado_en)}</td>
+                          <td>
+                            ${h.estado === 'activo' ? html`<span class="insignia insignia-exito">Vigente</span>` : html`<span class="insignia">Revocado</span>`}
+                          </td>
+                          <td>${h.revocado_en ? fechaHora(h.revocado_en) : '—'}</td>
+                        </tr>`,
+                    )}
+                  </tbody>
+                </table>
+              </div>`
+            : html`<p class="descripcion">Todavía no se generó ningún código.</p>`,
+        )}`,
+      );
+      $('#a-generar', sec).addEventListener('click', async () => {
+        const datos = await pedirDatos({
+          titulo: 'Generar nuevo código de barras',
+          iconoTitulo: 'scan-barcode',
+          descripcion:
+            'El código actual dejará de funcionar de inmediato. El nuevo se muestra una sola vez. Ingresá tu PIN para continuar.',
+          campos: [
+            { nombre: 'pin', etiqueta: 'Tu PIN actual', tipo: 'password', inputmode: 'numeric', valor: '' },
+          ],
+          textoAceptar: 'Generar',
+          validar: (x) => (!/^\d{4,8}$/.test(x.pin) ? 'Escribí tu PIN (4 a 8 números).' : null),
+        });
+        if (!datos) return;
+        try {
+          const r = await post('/anulacion/generar', { pin: datos.pin });
+          pintar(
+            $('#a-codigo', sec),
+            html`<div class="codigo-anulacion">
+              <div class="aviso aviso-aviso">
+                ${icono('info')}
+                <div><strong>Sacale una foto ahora.</strong> Este código no se vuelve a mostrar.</div>
+              </div>
+              <div class="codigo-anulacion-barras">${crudo(code128Svg(r.codigo))}</div>
+              <button class="btn" id="a-ocultar">${icono('x')} Ya saqué la foto: ocultar</button>
+            </div>`,
+          );
+          $('#a-ocultar', sec).addEventListener('click', () => render());
+          exito('Código nuevo generado. El anterior ya no funciona.');
         } catch (err) {
           mostrarError(err);
         }

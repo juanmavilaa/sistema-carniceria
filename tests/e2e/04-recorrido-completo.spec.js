@@ -1,8 +1,9 @@
 // Recorrido por las funciones que no cubre el "día completo": edición, precios masivos, importación,
-// stock, plantillas, proveedores y todas las secciones de Configuración. Falla ante cualquier error de consola.
+// mercadería, proveedores, código de anulación y todas las secciones de Configuración.
+// Falla ante cualquier error de consola.
 import { test, expect } from '@playwright/test';
 import { PUERTO_SEMBRADO } from '../../playwright.config.js';
-import { api, ingresarPin, prepararPagina, token } from './ayudantes.js';
+import { api, CODIGO_ANULACION, ingresarPin, prepararPagina, token } from './ayudantes.js';
 
 const BASE = `http://127.0.0.1:${PUERTO_SEMBRADO}`;
 test.describe.configure({ mode: 'serial' });
@@ -53,7 +54,7 @@ async function pin() {
   if (visible) await ingresarPin(page);
 }
 
-test('caja: editar, quitar, descuento chico, pago con tarjeta, ingreso y retiro', async () => {
+test('caja: editar, quitar, descuento chico, pago con Postnet, ingreso y retiro', async () => {
   await ir('caja');
   const e = page.locator('#escaner');
   await e.fill('7790001000019');
@@ -76,7 +77,7 @@ test('caja: editar, quitar, descuento chico, pago con tarjeta, ingreso y retiro'
   await page.locator('#desc-valor').fill('5');
   await page.locator('#desc-valor').press('Enter');
   await expect(page.locator('#total-venta')).toHaveText('$ 5.225,00');
-  // Cobro completo con débito
+  // Cobro completo con Postnet (Alt+2: segundo medio)
   await page.keyboard.press('F2');
   await page.keyboard.press('Alt+Digit2');
   await page.locator('#cobro-monto').press('Enter');
@@ -134,8 +135,8 @@ test('productos: alta, edición con PIN, historial y filtros', async () => {
   await page.locator('#p-precio').fill('21500,50');
   await page.locator('#p-costo').fill('15000');
   await page.locator('#p-plu').fill('77');
-  await page.locator('#p-minimo').fill('2');
-  await page.locator('#p-stock').fill('10,5');
+  await page.locator('#p-iva').selectOption({ label: '21 %' });
+  await page.locator('#p-iva-ok').check();
   await page.locator('[data-aceptar]').click();
   await expect(toast()).toContainText('Producto creado');
   await limpiarToasts();
@@ -143,7 +144,6 @@ test('productos: alta, edición con PIN, historial y filtros', async () => {
   const fila = page.locator('#lista tbody tr');
   await expect(fila).toHaveCount(1);
   await expect(fila).toContainText('$ 21.500,50');
-  await expect(fila).toContainText('10,500 kg');
   // Duplicado de PLU
   await page.locator('#nuevo').click();
   await page.locator('#p-nombre').fill('Otro');
@@ -199,53 +199,7 @@ test('productos: importar CSV con errores por fila', async () => {
   await expect(page.locator('#lista tbody tr')).toHaveCount(1);
 });
 
-test('stock: ajuste, merma y movimientos con PIN', async () => {
-  await ir('stock');
-  await page.locator('#s-texto').fill('ahumada');
-  const fila = page.locator('#s-lista tbody tr');
-  await expect(fila).toHaveCount(1);
-  await fila.locator('[data-ajuste]').click();
-  await page.locator('#aj-valor').fill('12');
-  await page.locator('#aj-motivo').fill('Conteo');
-  await page.locator('[data-aceptar]').click();
-  await pin();
-  await expect(toast()).toContainText('12,000 kg');
-  await limpiarToasts();
-  await fila.locator('[data-merma]').click();
-  await page.locator('#aj-valor').fill('0,5');
-  await page.locator('#aj-motivo').fill('Recorte');
-  await page.locator('[data-aceptar]').click();
-  await expect(toast()).toContainText('11,500 kg');
-  await limpiarToasts();
-  await fila.locator('[data-mov]').click();
-  await expect(page.locator('dialog tbody tr')).toHaveCount(3);
-  await expect(page.locator('dialog')).toContainText('Merma');
-  await page.keyboard.press('Escape');
-});
-
-test('mercadería: ingreso directo con compra y edición de plantilla', async () => {
-  await ir('mercaderia');
-  await page.locator('#d-prod-0').fill('Pollo entero');
-  await page.locator('#d-cant-0').fill('30');
-  await page.locator('#d-costo-0').fill('2900');
-  await expect(page.locator('#d-total')).toHaveText('$ 87.000,00');
-  await page.locator('#d-proveedor').selectOption({ label: 'Granja Los Aromos' });
-  await page.locator('#d-compra').check();
-  await page.locator('#d-comprobante').fill('B-0002-00000999');
-  await page.getByRole('button', { name: 'Guardar ingreso' }).click();
-  await expect(toast()).toContainText('Ingreso de mercadería guardado');
-  await limpiarToasts();
-  await page.getByRole('tab', { name: 'Plantillas de desposte' }).click();
-  await page.locator('[data-editar]').first().click();
-  await expect(page.locator('#pl-suma')).toHaveText('100 %');
-  await page.locator('#pl-merma').fill('9');
-  await expect(page.locator('#pl-suma')).toHaveText('97 %');
-  await page.locator('[data-aceptar]').click();
-  await expect(page.locator('#pl-error')).toContainText('sumar 100 %');
-  await page.keyboard.press('Escape');
-});
-
-test('proveedores: alta, compra, pago en efectivo desde la caja y cuenta corriente', async () => {
+test('proveedores: alta con CUIT inválido, corrección y edición', async () => {
   await ir('proveedores');
   await page.locator('#nuevo').click();
   await page.locator('#pv-razon').fill('Verdulería La Esquina');
@@ -256,38 +210,56 @@ test('proveedores: alta, compra, pago en efectivo desde la caja y cuenta corrien
   await page.locator('[data-aceptar]').click();
   await expect(toast()).toContainText('Proveedor guardado');
   await limpiarToasts();
-  await page.locator('#compra').click();
-  await page.locator('#c-prov').selectOption({ label: 'Verdulería La Esquina' });
-  await page.locator('#c-total').fill('50000');
-  await page.locator('[data-aceptar]').click();
-  await expect(toast()).toContainText('Compra registrada');
-  await limpiarToasts();
-  await page.locator('#pago').click();
-  await page
-    .locator('#pg-prov')
-    .selectOption(
-      await page.locator('#pg-prov option', { hasText: 'Verdulería La Esquina' }).getAttribute('value'),
-    );
-  await page.locator('#pg-monto').fill('20000');
-  await page.locator('#pg-medio').selectOption({ label: 'Efectivo' });
-  await expect(page.locator('#pg-caja')).toBeChecked();
-  await page.locator('[data-aceptar]').click();
-  await expect(toast()).toContainText('Pago registrado');
-  await limpiarToasts();
   const fila = page.locator('#pv-cuerpo tbody tr', { hasText: 'Verdulería La Esquina' });
-  await expect(fila).toContainText('$ 30.000,00');
-  await fila.locator('[data-cc]').click();
-  await expect(page.locator('dialog tbody tr')).toHaveCount(2);
-  await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Deudas', exact: true }).click();
-  await expect(page.locator('#pv-cuerpo')).toContainText('Deuda total');
+  await expect(fila).toContainText('$ 0,00');
+  await fila.locator('[data-editar]').click();
+  await page.locator('#pv-rubro').fill('Verduras');
+  await page.locator('[data-aceptar]').click();
+  await expect(toast()).toContainText('Proveedor guardado');
+  await limpiarToasts();
+  await expect(fila).toContainText('Verduras');
+});
+
+test('mercadería: registrar, filtrar por proveedor, ganancia con PIN y exportar', async () => {
+  await ir('proveedores');
+  await page.locator('#mercaderia').click();
+  await expect(page.getByRole('heading', { name: 'Mercadería', exact: true })).toBeVisible();
+  await page.locator('#nueva').click();
+  await page.locator('#mc-proveedor').selectOption({ label: 'Verdulería La Esquina' });
+  await page.locator('#mc-producto').fill('Cajón de limones');
+  await page.locator('#mc-total').fill('0');
+  await page.locator('[data-aceptar]').click();
+  await expect(page.locator('#mc-error')).toContainText('precio total');
+  await page.locator('#mc-total').fill('50000');
+  await page.locator('[data-aceptar]').click();
+  await expect(toast()).toContainText('Mercadería registrada');
+  await limpiarToasts();
+  await page.locator('#m-fprov').selectOption({ label: 'Verdulería La Esquina' });
+  await expect(page.locator('#m-lista tbody tr')).toHaveCount(1);
+  await expect(page.locator('.kpi', { hasText: 'Comprado en la lista' })).toContainText('$ 50.000,00');
+  // La ganancia está protegida con el PIN
+  await expect(
+    page.locator('#ver-ganancia, .kpi', { hasText: /Ganancia|Ver ganancia/ }).first(),
+  ).toBeVisible();
+  if (await page.locator('#ver-ganancia').isVisible()) {
+    await page.locator('#ver-ganancia').click();
+    await pin();
+  }
+  await expect(page.locator('.kpi', { hasText: 'Ganancia estimada' })).toContainText('$');
+  const descarga = page.waitForEvent('download');
+  await page.locator('#exportar').click();
+  expect((await descarga).suggestedFilename()).toMatch(/\.xlsx$/);
+  await ir('proveedores');
+  await expect(page.locator('#pv-cuerpo tbody tr', { hasText: 'Verdulería La Esquina' })).toContainText(
+    '$ 50.000,00',
+  );
 });
 
 test('gastos: alta con fecha pasada y filtro', async () => {
   await ir('gastos');
   await page.locator('#g-cat').selectOption({ label: 'Luz' });
   await page.locator('#g-monto').fill('12345,67');
-  await page.locator('#g-medio').selectOption({ label: 'Transferencia' });
+  await page.locator('#g-medio').selectOption({ label: 'Postnet' });
   await page.locator('#g-nota').fill('Prueba de gasto');
   await page.getByRole('button', { name: 'Agregar gasto' }).click();
   await expect(toast()).toContainText('Gasto registrado');
@@ -296,9 +268,11 @@ test('gastos: alta con fecha pasada y filtro', async () => {
 });
 
 test('balance: día, rango y semana anterior sin errores', async () => {
-  await ir('balance');
+  await page.goto(`${BASE}/#/balance`);
+  await pin();
+  await expect(page.locator('#vista .encabezado').first()).toBeVisible();
   await page.getByRole('tab', { name: 'Rango de fechas' }).click();
-  await expect(page.locator('canvas#g-dias')).toBeVisible();
+  await expect(page.locator('canvas#g-horas')).toBeVisible();
   await page.getByRole('tab', { name: 'Día', exact: true }).click();
   await page.locator('#b-ant').click();
   await page.getByRole('tab', { name: 'Semana' }).click();
@@ -335,14 +309,13 @@ test('configuración: todas las secciones guardan y se reflejan', async () => {
   expect(
     await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--acento').trim()),
   ).toBe('#1d4ed8');
-  // Medios de pago
+  // Medios de pago: Efectivo y Postnet, solo se renombran
   await page.locator('[data-sec="medios"]').click();
-  await page.locator('#m-nuevo').click();
-  await page.locator('input[name="nombre"]').fill('Cuenta DNI');
+  await expect(page.locator('#sec tbody tr')).toHaveCount(2);
+  await page.locator('#sec tbody tr', { hasText: 'Postnet' }).locator('[data-renombrar]').click();
+  await page.locator('input[name="nombre"]').fill('Postnet Payway');
   await page.locator('input[name="nombre"]').press('Enter');
-  await expect(page.locator('#sec')).toContainText('Cuenta DNI');
-  await page.locator('#sec tbody tr', { hasText: 'Crédito' }).locator('[data-alternar]').click();
-  await expect(page.locator('#sec tbody tr', { hasText: 'Crédito' })).toContainText('Inactivo');
+  await expect(page.locator('#sec')).toContainText('Postnet Payway');
   // Categorías
   await page.locator('[data-sec="categorias"]').click();
   await page.locator('[data-nueva="producto"]').click();
@@ -382,6 +355,17 @@ test('configuración: todas las secciones guardan y se reflejan', async () => {
   await page.locator('#r-guardar').click();
   await expect(toast()).toContainText('guardada');
   await limpiarToasts();
+  // Código de anulación: generar uno nuevo revoca el inicial
+  await page.locator('[data-sec="anulacion"]').click();
+  await page.locator('#a-generar').click();
+  await page.locator('input[name="pin"]').fill('1234');
+  await page.locator('input[name="pin"]').press('Enter');
+  await expect(toast()).toContainText('Código nuevo generado');
+  await limpiarToasts();
+  await expect(page.locator('.codigo-anulacion-barras svg')).toBeVisible();
+  await page.locator('#a-ocultar').click();
+  await expect(page.locator('#sec tbody tr', { hasText: 'Vigente' })).toHaveCount(1);
+  await expect(page.locator('#sec tbody tr', { hasText: 'Revocado' })).toHaveCount(1);
   // Seguridad: cambiar PIN y volver a entrar con el nuevo
   await page.locator('[data-sec="seguridad"]').click();
   await page.locator('#s-actual').fill('1234');
@@ -399,7 +383,7 @@ test('navegación por atajos de teclado y tema', async () => {
   await ir('caja');
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Alt+Digit3');
-  await expect(page.locator('#vista h1')).toContainText('Stock');
+  await expect(page.locator('#vista h1')).toContainText('Mercadería');
   await page.keyboard.press('Alt+Digit1');
   await expect(page.locator('#vista h1')).toContainText('Caja');
   await page.keyboard.press('F1');
@@ -407,4 +391,16 @@ test('navegación por atajos de teclado y tema', async () => {
   await page.locator('#btn-tema').click();
   const tema = await page.evaluate(() => document.documentElement.dataset.tema);
   expect(['claro', 'oscuro']).toContain(tema);
+});
+
+test('el código de anulación inicial ya no sirve después de generar uno nuevo', async ({ playwright }) => {
+  const request = await playwright.request.newContext({ baseURL: BASE });
+  const ventas = await api(request, 'GET', '/ventas?estado=completada');
+  const r = await request.fetch(`/api/ventas/${ventas[0].id}/anular`, {
+    method: 'POST',
+    data: { motivo: 'prueba', codigo: CODIGO_ANULACION },
+    headers: { 'x-carniceria': '1' },
+  });
+  expect(r.status()).toBe(403);
+  expect((await r.json()).codigo).toBe('CODIGO_ANULACION_INVALIDO');
 });

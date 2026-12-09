@@ -7,7 +7,7 @@ import {
   importeItem,
   porcentajeEfectivo,
 } from '../compartido/calculos.js';
-import { formatearCantidad, formatearPesos } from '../compartido/dinero.js';
+import { formatearPesos } from '../compartido/dinero.js';
 import { interpretarEtiqueta } from '../balanza/parser.js';
 import { sumarDias } from '../lib/fechas.js';
 
@@ -167,6 +167,8 @@ export function crearServicioVentas(ctx) {
       importe,
       origen,
       codigo_leido: it.codigo_leido ? String(it.codigo_leido).slice(0, 40) : null,
+      // Alícuota de IVA con la que se vende (se usa al facturar como Responsable Inscripto).
+      alicuota_iva: producto.alicuota_iva ?? null,
     };
   }
 
@@ -221,7 +223,7 @@ export function crearServicioVentas(ctx) {
 
   /**
    * Cobra una venta: valida, guarda venta, ítems y pagos, descuenta stock y registra en la caja. Todo en una transacción.
-   * Si "facturar todas" está activo, después intenta facturarla (sin bloquear la venta si falla).
+   * Después intenta facturarla sola si corresponde (pago no efectivo, o "facturar también el efectivo"); no bloquea la venta si falla.
    */
   async function cobrar(datos, { autorizado = false } = {}) {
     const resultado = db().transaction(() => {
@@ -250,16 +252,13 @@ export function crearServicioVentas(ctx) {
       const advertencias = [];
       for (const it of calc.items) {
         repo.insertarItem(db(), { ...it, venta_id: ventaId });
+        // El stock no se usa en este comercio: se sigue registrando el movimiento (por si se reactiva)
+        // pero ya no se avisa cuando queda en negativo.
         if (it.producto_id) {
-          const mov = ctx.servicios.stock.aplicarMovimiento(it.producto_id, 'venta', -it.cantidad, {
+          ctx.servicios.stock.aplicarMovimiento(it.producto_id, 'venta', -it.cantidad, {
             referencia_tipo: 'venta',
             referencia_id: ventaId,
           });
-          if (mov.negativo) {
-            advertencias.push(
-              `El stock de "${it.descripcion}" quedó negativo (${formatearCantidad(mov.stock_resultante, it.unidad)}). Revisalo en Stock.`,
-            );
-          }
         }
       }
       for (const p of calc.pagos.aplicados) {
@@ -293,8 +292,13 @@ export function crearServicioVentas(ctx) {
       return { venta_id: ventaId, vuelto: calc.pagos.vuelto, advertencias };
     })();
 
+    // Facturación automática y sin pedir datos: toda venta con algún pago que NO sea en efectivo (tarjeta,
+    // transferencia, QR…) se factura sola como consumidor final. Las de efectivo puro no, salvo que se
+    // active "Facturar también las ventas en efectivo". Si no se puede (sin internet, monto que exige
+    // identificar al cliente…), la venta se cobra igual y queda en "Pendientes de facturar".
     const fact = ctx.servicios.configuracion.obtener('facturacion');
-    if (fact.facturar_todas && fact.modo !== 'deshabilitado') {
+    const hayPagoNoEfectivo = repo.pagos(db(), resultado.venta_id).some((p) => !p.es_efectivo);
+    if (fact.modo !== 'deshabilitado' && (fact.facturar_todas || hayPagoNoEfectivo)) {
       try {
         const f = await ctx.servicios.facturacion.facturarVenta(resultado.venta_id);
         if (!f.ok) resultado.advertencias.push(`${f.error} Quedó en la cola de pendientes de facturar.`);
@@ -313,6 +317,7 @@ export function crearServicioVentas(ctx) {
       items: repo.items(db(), id),
       pagos: repo.pagos(db(), id),
       comprobantes: repo.comprobantesDeVenta(db(), id).map((c) => ({ ...c, respuesta: undefined })),
+      cambios_pago: repo.cambiosPago(db(), id),
     };
   }
 
@@ -329,12 +334,15 @@ export function crearServicioVentas(ctx) {
    * Anula una venta (requiere PIN): repone stock y revierte el dinero en la caja abierta.
    * Si la venta tiene factura autorizada, primero emite la nota de crédito; si no se puede, no anula.
    */
-  async function anular(id, { motivo }, { autorizado = false } = {}) {
-    if (!autorizado) throw pinRequerido('Anular una venta necesita el PIN del dueño.');
+  async function anular(id, { motivo, codigo }, { autorizado = false } = {}) {
     const texto = String(motivo ?? '').trim();
     if (!texto) throw new ErrorNegocio('Escribí el motivo de la anulación.');
     const venta = repo.obtener(db(), id);
     if (!venta) throw noEncontrado('la venta');
+    // Con un código de barras de anulación vigente, solo se anula escaneándolo. Mientras no se haya
+    // generado ninguno, sigue valiendo el PIN del dueño como siempre.
+    if (ctx.servicios.anulacion.codigoActivo()) ctx.servicios.anulacion.exigirCodigoParaAnular(id, codigo);
+    else if (!autorizado) throw pinRequerido('Anular una venta necesita el PIN del dueño.');
     if (venta.estado === 'anulada') throw new ErrorNegocio('Esta venta ya estaba anulada.');
     ctx.servicios.caja.exigirAbierta();
     let notaCreditoId = null;
@@ -374,10 +382,104 @@ export function crearServicioVentas(ctx) {
       ctx.servicios.auditoria.registrar('venta_anulada', {
         entidad: 'venta',
         entidad_id: id,
-        detalle: { total: formatearPesos(venta.total), motivo: texto, nota_credito_id: notaCreditoId },
+        detalle: {
+          total: formatearPesos(venta.total),
+          motivo: texto,
+          nota_credito_id: notaCreditoId,
+          terminal: ctx.servicios.anulacion.terminal(),
+        },
       });
     })();
     return obtener(id);
+  }
+
+  /**
+   * Cambia el medio de pago de UN pago de una venta (no toca montos ni ítems). Cualquier usuario puede hacerlo.
+   * Actualiza el pago y su movimiento en la caja, de modo que el esperado por medio y el cierre cuadren, y deja
+   * auditoría. Solo en ventas cobradas de la caja que sigue abierta. Si pasa a un medio que se factura, la factura.
+   */
+  async function cambiarMedioPago(id, { medio_pago_id, venta_pago_id = null }) {
+    const venta = repo.obtener(db(), id);
+    if (!venta) throw noEncontrado('la venta');
+    if (venta.estado !== 'completada')
+      throw new ErrorNegocio('No se puede cambiar el método de pago de una venta anulada.');
+    const caja = ctx.servicios.caja.exigirAbierta();
+    if (venta.caja_id !== caja.id)
+      throw new ErrorNegocio(
+        'Esta venta es de una caja que ya se cerró: su cierre quedaría distinto. Consultá con el dueño cómo corregirla.',
+        { codigo: 'CAJA_CERRADA_PARA_CAMBIO', estado: 409 },
+      );
+    const nuevo = ctx.servicios.mediosPago.obtenerActivo(medio_pago_id);
+    const pagos = repo.pagos(db(), id);
+    const pago = venta_pago_id
+      ? pagos.find((p) => p.id === venta_pago_id)
+      : pagos.length === 1
+        ? pagos[0]
+        : null;
+    if (!pago) throw new ErrorNegocio('Elegí cuál de los pagos de la venta querés cambiar.');
+    if (pago.medio_pago_id === nuevo.id) throw new ErrorNegocio('Ese pago ya está con ese método.');
+    const viejoEsEfectivo = Boolean(pago.es_efectivo);
+    if (!viejoEsEfectivo && nuevo.es_efectivo && ctx.servicios.facturacion.tieneFacturaAutorizada(id)) {
+      throw new ErrorNegocio(
+        'Esta venta ya está facturada por Postnet. Para pasarla a efectivo hay que anularla y cobrarla de nuevo.',
+        { codigo: 'VENTA_FACTURADA', estado: 409 },
+      );
+    }
+    db().transaction(() => {
+      repo.actualizarPagoMedio(db(), pago.id, { medio_pago_id: nuevo.id, recibido: pago.monto, vuelto: 0 });
+      const movimientos = repo.moverMovimientoDeVenta(db(), id, {
+        medio_anterior_id: pago.medio_pago_id,
+        medio_nuevo_id: nuevo.id,
+        monto: pago.monto,
+      });
+      if (movimientos !== 1) throw new ErrorNegocio('No se encontró el movimiento de caja de ese pago.');
+      repo.insertarCambioPago(db(), {
+        venta_id: id,
+        venta_pago_id: pago.id,
+        medio_anterior_id: pago.medio_pago_id,
+        medio_nuevo_id: nuevo.id,
+        monto: pago.monto,
+        fecha: ctx.ahora(),
+        caja_id: caja.id,
+        terminal: ctx.servicios.anulacion.terminal(),
+      });
+      ctx.servicios.auditoria.registrar('venta_medio_pago_cambiado', {
+        entidad: 'venta',
+        entidad_id: id,
+        detalle: {
+          de: pago.medio,
+          a: nuevo.nombre,
+          monto: formatearPesos(pago.monto),
+          terminal: ctx.servicios.anulacion.terminal(),
+        },
+      });
+      const integridad = ctx.servicios.caja.verificarIntegridad(caja.id);
+      if (!integridad.ok)
+        throw new ErrorNegocio(`El cambio dejaría la caja desbalanceada: ${integridad.errores.join(' ')}`);
+      const fact = ctx.servicios.configuracion.obtener('facturacion');
+      const sigueNoEfectivo = repo.pagos(db(), id).some((p) => !p.es_efectivo);
+      if (!sigueNoEfectivo && !fact.facturar_todas && ['pendiente', 'error'].includes(venta.estado_fiscal))
+        repo.actualizarEstadoFiscal(db(), id, 'no_facturada', null);
+    })();
+
+    // Si ahora hay un pago no efectivo y la venta todavía no tiene factura, se factura como en un cobro nuevo.
+    const advertencias = [];
+    const fact = ctx.servicios.configuracion.obtener('facturacion');
+    const actual = repo.obtener(db(), id);
+    if (
+      fact.modo !== 'deshabilitado' &&
+      !nuevo.es_efectivo &&
+      actual.estado_fiscal !== 'facturada' &&
+      !ctx.servicios.facturacion.tieneFacturaAutorizada(id)
+    ) {
+      try {
+        const f = await ctx.servicios.facturacion.facturarVenta(id);
+        if (!f.ok) advertencias.push(`${f.error} Quedó en la cola de pendientes de facturar.`);
+      } catch (e) {
+        advertencias.push(e.message);
+      }
+    }
+    return { venta: obtener(id), advertencias };
   }
 
   // ---------------------------------------------------------------- Suspendidas
@@ -432,6 +534,7 @@ export function crearServicioVentas(ctx) {
     obtener,
     listar,
     anular,
+    cambiarMedioPago,
     suspender,
     suspendidas,
     retomar,

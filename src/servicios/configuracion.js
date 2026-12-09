@@ -33,6 +33,11 @@ export function configuracionPorDefecto() {
       ingresos_brutos: '',
       inicio_actividades: '',
       punto_venta: null,
+      // Punto de venta de Responsable Inscripto (el de Monotributo es "punto_venta"). Se usa al activar el modo RI.
+      punto_venta_ri: null,
+      ri_desde: '',
+      ri_activado_en: null,
+      ri_activado_por: null,
       ambiente: 'homologacion',
       facturar_todas: false,
       // Monto (en centavos) desde el cual una Factura B a consumidor final exige identificar al receptor.
@@ -137,6 +142,8 @@ const validadores = {
     }
     if (v.punto_venta != null && !esEntero(v.punto_venta, 1, 99999))
       throw new ErrorNegocio('El punto de venta no es válido.');
+    if (v.punto_venta_ri != null && !esEntero(v.punto_venta_ri, 1, 99999))
+      throw new ErrorNegocio('El punto de venta de Responsable Inscripto no es válido.');
     if (!['homologacion', 'produccion'].includes(v.ambiente))
       throw new ErrorNegocio('El ambiente debe ser homologación o producción.');
     if (v.umbral_identificacion_b != null && !esEntero(v.umbral_identificacion_b, 0, 1e13)) {
@@ -153,6 +160,10 @@ const validadores = {
       ingresos_brutos: String(v.ingresos_brutos ?? '').slice(0, 40),
       inicio_actividades: String(v.inicio_actividades ?? '').slice(0, 10),
       punto_venta: v.punto_venta ?? null,
+      punto_venta_ri: v.punto_venta_ri ?? null,
+      ri_desde: String(v.ri_desde ?? '').slice(0, 10),
+      ri_activado_en: v.ri_activado_en ? String(v.ri_activado_en).slice(0, 30) : null,
+      ri_activado_por: v.ri_activado_por ? String(v.ri_activado_por).slice(0, 80) : null,
       ambiente: v.ambiente,
       facturar_todas: Boolean(v.facturar_todas),
       umbral_identificacion_b: v.umbral_identificacion_b ?? null,

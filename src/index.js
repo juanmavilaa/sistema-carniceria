@@ -5,6 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { crearContexto } from './contexto.js';
 import { construirApp } from './servidor.js';
 import { LogRotativo } from './lib/logRotativo.js';
+import { MENSAJE_NO_AUTORIZADO, validarLicencia } from './licencia/licencia.js';
+
+// Licencia ligada al equipo: se valida antes de abrir la base de datos o el servidor.
+if (!(await validarLicencia())) {
+  console.error(`\n  ${MENSAJE_NO_AUTORIZADO}\n`);
+  process.exit(3);
+}
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
 const archivoEnv = join(raiz, '.env');
@@ -48,6 +55,8 @@ try {
   await app.listen({ port: puerto, host: '127.0.0.1' });
   writeFileSync(archivoPid, String(process.pid));
   respaldoDiario();
+  // Las ventas que no se pudieron facturar (sin internet, ARCA caído) se reintentan solas, con espera creciente.
+  ctx.servicios.facturacion.iniciarReintentos();
   intervalo = setInterval(respaldoDiario, 60 * 60 * 1000);
   process.on('SIGINT', cerrar);
   process.on('SIGTERM', cerrar);

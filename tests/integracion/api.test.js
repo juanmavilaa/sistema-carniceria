@@ -1,6 +1,6 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limpiarTemporales, nuevaApp } from '../ayudantes/contexto.js';
+import { CODIGO_ANULACION, limpiarTemporales, nuevaApp } from '../ayudantes/contexto.js';
 import { completarEan13 } from '../../src/balanza/parser.js';
 
 after(limpiarTemporales);
@@ -178,7 +178,8 @@ describe('asistente y configuración', () => {
         .activo,
       0,
     );
-    assert.equal((await pedir('GET', '/api/medios-pago')).json.length, 6);
+    // Efectivo y Postnet de fábrica, los 4 medios anteriores (inactivos) y el nuevo.
+    assert.equal((await pedir('GET', '/api/medios-pago')).json.length, 7);
 
     assert.equal((await pedir('GET', '/api/auditoria')).estado, 403);
     const aud = await pedir('GET', '/api/auditoria', null, { conToken: true });
@@ -334,13 +335,13 @@ describe('caja y ventas', () => {
 
     assert.equal(
       (await pedir('POST', `/api/ventas/${v.json.venta_id}/anular`, { motivo: 'x' })).json.codigo,
-      'PIN_REQUERIDO',
+      'CODIGO_ANULACION_INVALIDO',
     );
     await autorizar();
     const an = await pedir(
       'POST',
       `/api/ventas/${v.json.venta_id}/anular`,
-      { motivo: 'Error de carga' },
+      { motivo: 'Error de carga', codigo: CODIGO_ANULACION },
       { conToken: true },
     );
     assert.equal(an.json.estado, 'anulada');
@@ -358,8 +359,14 @@ describe('caja y ventas', () => {
     });
     assert.equal(cierre.json.caja.estado, 'cerrada');
     assert.equal(cierre.json.caja.diferencia_total, 0);
-    assert.equal((await pedir('GET', '/api/caja/historial')).json.length, 1);
-    assert.equal((await pedir('GET', `/api/caja/${cierre.json.caja.id}`)).json.arqueo.length >= 1, true);
+    // Las cajas anteriores solo se ven con el PIN del dueño.
+    assert.equal((await pedir('GET', '/api/caja/historial')).estado, 403);
+    assert.equal((await pedir('GET', '/api/caja/historial', null, { conToken: true })).json.length, 1);
+    assert.equal(
+      (await pedir('GET', `/api/caja/${cierre.json.caja.id}`, null, { conToken: true })).json.arqueo.length >=
+        1,
+      true,
+    );
     assert.equal((await pedir('GET', '/api/sistema/integridad')).json.stock.ok, true);
   });
 });
@@ -468,16 +475,27 @@ describe('mercadería, proveedores, gastos y balance', () => {
     assert.equal((await pedir('DELETE', `/api/gastos/${g.json.id}`, null, { conToken: true })).json.ok, true);
     await pedir('POST', '/api/gastos', { categoria_id: cats[0].id, monto: 30000, medio_pago_id: 2 });
 
-    const sem = await pedir('GET', '/api/balance/semana?fecha=2026-10-07');
+    // Ver el balance pide el PIN del dueño.
+    assert.equal((await pedir('GET', '/api/balance/semana?fecha=2026-10-07')).estado, 403);
+    await autorizar();
+    const sem = await pedir('GET', '/api/balance/semana?fecha=2026-10-07', null, { conToken: true });
     assert.equal(sem.json.totales.compras, 45000000);
     assert.equal(sem.json.totales.gastos, 30000);
-    assert.equal((await pedir('GET', '/api/balance/semana')).estado, 200);
-    assert.equal((await pedir('GET', '/api/balance/dia?fecha=2026-10-07')).json.totales.gastos, 30000);
+    assert.equal((await pedir('GET', '/api/balance/semana', null, { conToken: true })).estado, 200);
     assert.equal(
-      (await pedir('GET', '/api/balance/rango?desde=2026-10-01&hasta=2026-10-07')).json.por_dia.length,
+      (await pedir('GET', '/api/balance/dia?fecha=2026-10-07', null, { conToken: true })).json.totales.gastos,
+      30000,
+    );
+    assert.equal(
+      (await pedir('GET', '/api/balance/rango?desde=2026-10-01&hasta=2026-10-07', null, { conToken: true }))
+        .json.por_dia.length,
       7,
     );
-    assert.equal((await pedir('GET', '/api/balance/rango?desde=2026-10-07&hasta=2026-10-01')).estado, 400);
+    assert.equal(
+      (await pedir('GET', '/api/balance/rango?desde=2026-10-07&hasta=2026-10-01', null, { conToken: true }))
+        .estado,
+      400,
+    );
   });
 });
 

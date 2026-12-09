@@ -26,7 +26,7 @@ const cuerpoVenta = {
 };
 
 /** Caja, ventas y ventas suspendidas. */
-export default async function rutasCaja(app, { ctx, autorizado }) {
+export default async function rutasCaja(app, { ctx, autorizado, exigirPin }) {
   const s = ctx.servicios;
 
   app.get('/caja', async () => {
@@ -90,9 +90,16 @@ export default async function rutasCaja(app, { ctx, autorizado }) {
         }),
       },
     },
-    async (req) => s.caja.historial(req.query),
+    async (req) => {
+      // Las cajas anteriores solo se ven con el PIN del dueño (el mismo de Configuración).
+      exigirPin(req, 'Ver las cajas anteriores necesita el PIN del dueño.');
+      return s.caja.historial(req.query);
+    },
   );
-  app.get('/caja/:id', { schema: { params: paramsId } }, async (req) => s.caja.resumen(req.params.id));
+  app.get('/caja/:id', { schema: { params: paramsId } }, async (req) => {
+    exigirPin(req, 'Ver el detalle de una caja anterior necesita el PIN del dueño.');
+    return s.caja.resumen(req.params.id);
+  });
 
   // Ventas
   app.get(
@@ -133,8 +140,20 @@ export default async function rutasCaja(app, { ctx, autorizado }) {
   app.get('/ventas/:id', { schema: { params: paramsId } }, async (req) => s.ventas.obtener(req.params.id));
   app.post(
     '/ventas/:id/anular',
-    { schema: { params: paramsId, body: objeto({ motivo: texto(200) }, ['motivo']) } },
+    { schema: { params: paramsId, body: objeto({ motivo: texto(200), codigo: textoNulo(80) }, ['motivo']) } },
     async (req) => s.ventas.anular(req.params.id, req.body, { autorizado: autorizado(req) }),
+  );
+  app.post(
+    '/ventas/:id/cambiar-pago',
+    {
+      schema: {
+        params: paramsId,
+        body: objeto({ medio_pago_id: enteroPositivo, venta_pago_id: { type: ['integer', 'null'] } }, [
+          'medio_pago_id',
+        ]),
+      },
+    },
+    async (req) => s.ventas.cambiarMedioPago(req.params.id, req.body),
   );
   app.post(
     '/ventas/:id/facturar',
