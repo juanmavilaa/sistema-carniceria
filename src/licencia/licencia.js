@@ -41,9 +41,14 @@ export async function generarLicencia({ ruta = rutaLicencia(), reemplazar = fals
       `Ya existe una licencia en ${ruta}. Para reemplazarla ejecutá el comando con --reemplazar.`,
     );
   }
-  const { huella, validas } = obtenerHuella();
+  const { huella, validas, partes } = obtenerHuella();
   if (validas < 2) {
-    throw new Error('No se pudieron leer suficientes datos de este equipo (se necesitan al menos 2 de 3).');
+    const si = (x) => (x ? 'sí' : 'no');
+    throw new Error(
+      `No se pudieron leer suficientes datos de este equipo (se leyeron ${validas} de 3 y se necesitan 2). ` +
+        `Placa: ${si(partes.placa)}, disco o número de serie: ${si(partes.disco)}, red: ${si(partes.red)} ` +
+        `(sistema: ${process.platform}, versión de la licencia: 2).`,
+    );
   }
   mkdirSync(dirname(ruta), { recursive: true });
   writeFileSync(ruta, `${calcularHash(huella, clave)}\n`, 'utf8');

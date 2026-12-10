@@ -57,22 +57,36 @@ export function datoIoreg(salida, clave) {
   return new RegExp(`"${clave}"\\s*=\\s*"([^"]+)"`).exec(String(salida ?? ''))?.[1] ?? '';
 }
 
+/** Ejecuta el primer comando que funcione y devuelve su salida ('' si ninguno anda). */
+function salidaDe(comandos) {
+  for (const [programa, argumentos] of comandos) {
+    try {
+      return execFileSync(programa, argumentos, {
+        encoding: 'utf8',
+        timeout: 10_000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      /* se prueba el siguiente */
+    }
+  }
+  return '';
+}
+
 /** macOS: identificador de la placa (IOPlatformUUID) y número de serie del equipo. */
 function leerMac() {
-  try {
-    const salida = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], {
-      encoding: 'utf8',
-      timeout: 10_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return {
-      placa: limpiar(datoIoreg(salida, 'IOPlatformUUID')),
-      disco: limpiar(datoIoreg(salida, 'IOPlatformSerialNumber')),
-      red: '',
-    };
-  } catch {
-    return { placa: '', disco: '', red: '' };
-  }
+  const ioreg = salidaDe([
+    ['/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']],
+    ['ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']],
+  ]);
+  // Si ioreg no responde, el mismo UUID de la placa se obtiene con sysctl.
+  const uuid =
+    datoIoreg(ioreg, 'IOPlatformUUID') ||
+    salidaDe([
+      ['/usr/sbin/sysctl', ['-n', 'kern.uuid']],
+      ['sysctl', ['-n', 'kern.uuid']],
+    ]).trim();
+  return { placa: limpiar(uuid), disco: limpiar(datoIoreg(ioreg, 'IOPlatformSerialNumber')), red: '' };
 }
 
 function leerOtros() {
