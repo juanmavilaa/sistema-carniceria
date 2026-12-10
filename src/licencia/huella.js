@@ -52,7 +52,31 @@ function leerWindows() {
   }
 }
 
+/** Lee un dato de la salida de `ioreg` de macOS, por ejemplo "IOPlatformUUID" = "1234-…". */
+export function datoIoreg(salida, clave) {
+  return new RegExp(`"${clave}"\\s*=\\s*"([^"]+)"`).exec(String(salida ?? ''))?.[1] ?? '';
+}
+
+/** macOS: identificador de la placa (IOPlatformUUID) y número de serie del equipo. */
+function leerMac() {
+  try {
+    const salida = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], {
+      encoding: 'utf8',
+      timeout: 10_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return {
+      placa: limpiar(datoIoreg(salida, 'IOPlatformUUID')),
+      disco: limpiar(datoIoreg(salida, 'IOPlatformSerialNumber')),
+      red: '',
+    };
+  } catch {
+    return { placa: '', disco: '', red: '' };
+  }
+}
+
 function leerOtros() {
+  if (platform() === 'darwin') return leerMac();
   let placa = '';
   for (const archivo of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
     try {

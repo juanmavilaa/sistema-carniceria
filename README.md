@@ -53,6 +53,11 @@ Ver la guía paso a paso en [docs/INSTALACION.md](docs/INSTALACION.md). En resum
 
 ## Desarrollo
 
+**Licencia (una vez por computadora).** El sistema solo arranca en un equipo con licencia. La clave secreta
+`src/licencia/clave.js` no está en el repositorio: pedila a quien la tiene por un canal privado y copiala en esa
+ruta. Después ejecutá `npm run generate-license` (Windows, macOS o Linux). La licencia queda fuera del proyecto
+(`C:\ProgramData\SistemaCarniceria` en Windows, `~/.sistema-carniceria` en macOS y Linux).
+
 ```bash
 npm install          # dependencias (incluye las de desarrollo y pruebas)
 npm run dev          # servidor con recarga automática en http://127.0.0.1:3210
@@ -60,7 +65,8 @@ npm run seed         # carga datos de ejemplo realistas (PIN 1234)
 npm run reset        # vuelve a cero (guarda antes un respaldo)
 npm run lint         # ESLint + Prettier
 npm run formatear    # corrige el formato
-npm test             # TODO: lint + unitarias + integración + cobertura + E2E
+npm test             # unitarias e integración (rápido)
+npm run test:completo # lint + unitarias con cobertura + E2E
 npm run test:unit    # unitarias e integración con cobertura (mínimo 85 %)
 npm run test:e2e     # Playwright: día completo, accesibilidad y capturas
 npm run vendorizar   # vuelve a copiar las librerías del navegador a public/vendor
